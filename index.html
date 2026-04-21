@@ -1,0 +1,1283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Country Tracker</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f5f5f5;
+            color: #333;
+            overflow: hidden;
+            height: 100vh;
+        }
+
+        .container { display: flex; flex-direction: column; height: 100vh; }
+
+        /* ── HEADER ── */
+        .header {
+            background: linear-gradient(135deg, #f9f7f4 0%, #ede9e3 100%);
+            padding: 24px;
+            border-bottom: 2px solid #ddd;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            position: relative;
+            overflow: hidden;
+        }
+        .header::before {
+            content: '';
+            position: absolute; inset: 0;
+            background-image: linear-gradient(135deg, #f9f7f4 0%, #ede9e3 100%);
+            pointer-events: none;
+        }
+        .header-content { position: relative; z-index: 2; }
+        .header-title { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+        .header-title h1 { font-size: 28px; font-weight: 600; color: #333; }
+
+        .map-banner { display: flex; gap: 32px; align-items: center; }
+        .map-visual {
+            width: 120px; height: 80px;
+            background: linear-gradient(135deg, #d4c5a0 0%, #c9baa0 50%, #b8a890 100%);
+            border: 2px solid #a0916d; border-radius: 2px;
+            position: relative; overflow: hidden;
+            box-shadow: inset 0 2px 8px rgba(0,0,0,0.15), inset -2px -2px 8px rgba(0,0,0,0.1);
+        }
+        .map-visual::before {
+            content: ''; position: absolute; inset: 0;
+            background-image:
+                radial-gradient(circle at 20% 30%, rgba(160,145,109,0.2) 0%, transparent 35%),
+                radial-gradient(circle at 70% 65%, rgba(140,125,100,0.15) 0%, transparent 30%),
+                repeating-linear-gradient(0deg, rgba(0,0,0,0.02) 0px, rgba(0,0,0,0.02) 1px, transparent 1px, transparent 2px);
+        }
+        .map-visual::after {
+            content: '🗺️'; position: absolute; font-size: 48px;
+            top: 50%; left: 50%; transform: translate(-50%, -50%); opacity: 0.5;
+        }
+
+        .stats { display: flex; gap: 24px; }
+        .stat { text-align: center; }
+        .stat-value { font-size: 32px; font-weight: 700; color: #1976d2; }
+        .stat-label { font-size: 11px; color: #666; margin-top: 4px; letter-spacing: 0.5px; text-transform: uppercase; }
+
+        /* ── MAIN ── */
+        .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; background: #fff; }
+
+        .controls { padding: 16px 24px; display: flex; gap: 12px; border-bottom: 1px solid #ddd; background: #f9f9f9; }
+
+        button {
+            flex: 1; padding: 12px 16px; border: 1px solid #ddd; background: #fff; color: #333;
+            border-radius: 4px; cursor: pointer; font-family: inherit; font-size: 13px;
+            font-weight: 600; transition: all 0.2s;
+        }
+        button:hover { background: #f5f5f5; border-color: #1976d2; color: #1976d2; }
+
+        #statsBtn {
+            background: #1976d2; color: #fff; border-color: #1976d2;
+        }
+        #statsBtn:hover { background: #1565c0; border-color: #1565c0; color: #fff; }
+
+        .search-wrapper { padding: 12px 24px; background: #f9f9f9; border-bottom: 1px solid #ddd; }
+        .search-input {
+            width: 100%; padding: 10px 14px; border: 1px solid #ddd; border-radius: 4px;
+            font-family: inherit; font-size: 13px; background: #fff; color: #333;
+        }
+        .search-input::placeholder { color: #999; }
+        .search-input:focus { outline: none; border-color: #1976d2; box-shadow: 0 0 0 3px rgba(25,118,210,0.1); }
+
+        .countries-list { flex: 1; overflow-y: auto; padding: 16px 24px; }
+
+        .country-item {
+            padding: 12px 10px; border-bottom: 1px solid #eee; font-size: 14px;
+            display: flex; justify-content: space-between; align-items: center;
+            cursor: pointer; transition: all 0.2s; border-radius: 2px;
+        }
+        .country-item:hover { background: #f0f4f9; border-left: 3px solid #1976d2; padding-left: 7px; }
+        .country-item.visited { color: #27ae60; font-weight: 600; background: #f0f8f4; }
+        .country-item.visited:hover { background: #e8f5f0; border-left-color: #27ae60; }
+
+        .remove-btn {
+            background: none; border: none; color: #ccc; cursor: pointer; font-size: 18px;
+            padding: 0; width: 24px; height: 24px; display: flex; align-items: center;
+            justify-content: center; transition: all 0.2s;
+        }
+        .country-item:hover .remove-btn { color: #1976d2; }
+        .remove-btn:hover { color: #d32f2f !important; transform: scale(1.2); }
+
+        .empty-state { text-align: center; padding: 60px 24px; color: #999; font-size: 14px; }
+
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f5f5f5; }
+        ::-webkit-scrollbar-thumb { background: #ddd; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #ccc; }
+
+        /* ── OVERLAY ── */
+        .overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.55);
+            z-index: 100; display: none; align-items: center; justify-content: center;
+            backdrop-filter: blur(3px);
+        }
+        .overlay.active { display: flex; }
+
+        .modal {
+            background: #fff; border-radius: 12px; width: 92vw; max-width: 900px;
+            max-height: 90vh; overflow-y: auto; box-shadow: 0 24px 64px rgba(0,0,0,0.3);
+            display: flex; flex-direction: column;
+        }
+
+        .modal-header {
+            padding: 24px 28px 16px; border-bottom: 1px solid #eee;
+            display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; background: #fff; z-index: 2;
+        }
+        .modal-header h2 { font-size: 22px; font-weight: 700; color: #1a1a1a; }
+        .close-btn {
+            background: none; border: none; font-size: 24px; color: #999; cursor: pointer;
+            flex: 0; padding: 0; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;
+            border-radius: 50%; transition: all 0.2s;
+        }
+        .close-btn:hover { background: #f5f5f5; color: #333; }
+
+        .modal-body { padding: 24px 28px; }
+
+        /* MAP */
+        .map-container {
+            background: linear-gradient(160deg, #d0e8f5 0%, #b8d8f0 100%);
+            border-radius: 8px; overflow: hidden; margin-bottom: 28px;
+            position: relative; border: 1px solid #cde;
+        }
+        .map-container svg { display: block; width: 100%; height: auto; }
+        .map-country { fill: #d0cfc8; stroke: #fff; stroke-width: 0.4px; transition: fill 0.3s; }
+        .map-country.visited-country { fill: #1976d2; }
+        .map-legend {
+            position: absolute; bottom: 10px; right: 12px;
+            display: flex; gap: 12px; font-size: 11px; color: #555;
+        }
+        .legend-dot { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-right: 4px; vertical-align: middle; }
+
+        /* STAT CARDS */
+        .stat-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 28px; }
+        @media (max-width: 600px) { .stat-cards { grid-template-columns: 1fr 1fr; } }
+
+        .stat-card {
+            background: #f8f9fa; border-radius: 8px; padding: 18px;
+            border: 1px solid #e9ecef; text-align: center;
+        }
+        .stat-card .val { font-size: 28px; font-weight: 700; color: #1976d2; }
+        .stat-card .lbl { font-size: 12px; color: #666; margin-top: 6px; text-transform: uppercase; letter-spacing: 0.4px; }
+        .stat-card .sub { font-size: 11px; color: #999; margin-top: 4px; }
+
+        .fact-single { margin-top: 8px; }
+
+        .fact-item {
+            background: #f0f4f9; border-radius: 8px; padding: 18px 20px;
+            border-left: 4px solid #1976d2; font-size: 14px; line-height: 1.6; color: #333;
+            min-height: 60px;
+        }
+        .fact-item .fact-icon { font-size: 18px; margin-right: 8px; vertical-align: middle; }
+
+        #nextFactBtn {
+            margin-top: 12px; flex: none; width: auto; padding: 10px 20px;
+            background: #fff; border: 1px solid #1976d2; color: #1976d2;
+            border-radius: 4px; font-size: 13px; font-weight: 600; cursor: pointer;
+            transition: all 0.2s;
+        }
+        #nextFactBtn:hover { background: #1976d2; color: #fff; }
+
+        .no-facts { color: #999; font-size: 13px; padding: 12px 0; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <div class="header-content">
+            <div class="header-title"><h1>Country Tracker</h1></div>
+            <div class="map-banner">
+                <div class="map-visual"></div>
+                <div class="stats">
+                    <div class="stat">
+                        <div class="stat-value" id="visitedCount">0</div>
+                        <div class="stat-label">Visited</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-value" id="totalCount">0</div>
+                        <div class="stat-label">Total</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="main">
+        <div class="controls">
+            <button id="clearBtn">Clear All</button>
+            <button id="exportBtn">Export</button>
+            <button id="statsBtn">View My Stats</button>
+        </div>
+        <div class="search-wrapper">
+            <input type="text" class="search-input" id="searchInput" placeholder="Search countries...">
+        </div>
+        <div class="countries-list" id="countriesList"></div>
+    </div>
+</div>
+
+<!-- STATS OVERLAY -->
+<div class="overlay" id="overlay">
+    <div class="modal">
+        <div class="modal-header">
+            <h2>Your World at a Glance</h2>
+            <button class="close-btn" id="closeBtn">✕</button>
+        </div>
+        <div class="modal-body">
+            <div class="map-container" id="mapContainer">
+                <div style="padding:20px;text-align:center;color:#999;font-size:13px;">Loading map…</div>
+                <div class="map-legend">
+                    <span><span class="legend-dot" style="background:#1976d2"></span>Visited</span>
+                    <span><span class="legend-dot" style="background:#d0cfc8"></span>Not yet</span>
+                </div>
+            </div>
+            <div class="stat-cards" id="statCards"></div>
+            <div class="fact-single" id="factSingle">
+                <div class="fact-item" id="factDisplay"></div>
+                <button id="nextFactBtn">Next fact →</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// ── COUNTRY DATA ──────────────────────────────────────────────────────────────
+// area km², population (M), capital altitude (m), continent, landlocked, island, capital name
+const countryData = {
+  'Afghanistan':               { area: 652230,  pop: 41.1,  capAlt: 1791, continent: 'Asia',     landlocked: true,  island: false, capital: 'Kabul' },
+  'Albania':                   { area: 28748,   pop: 2.8,   capAlt: 110,  continent: 'Europe',   landlocked: false, island: false, capital: 'Tirana' },
+  'Algeria':                   { area: 2381741, pop: 44.9,  capAlt: 424,  continent: 'Africa',   landlocked: false, island: false, capital: 'Algiers' },
+  'Andorra':                   { area: 468,     pop: 0.077, capAlt: 1023, continent: 'Europe',   landlocked: true,  island: false, capital: 'Andorra la Vella' },
+  'Angola':                    { area: 1246700, pop: 34.5,  capAlt: 76,   continent: 'Africa',   landlocked: false, island: false, capital: 'Luanda' },
+  'Argentina':                 { area: 2780400, pop: 45.8,  capAlt: 25,   continent: 'S. America', landlocked: false, island: false, capital: 'Buenos Aires' },
+  'Armenia':                   { area: 29743,   pop: 2.97,  capAlt: 994,  continent: 'Asia',     landlocked: true,  island: false, capital: 'Yerevan' },
+  'Australia':                 { area: 7692024, pop: 26.0,  capAlt: 578,  continent: 'Oceania',  landlocked: false, island: true,  capital: 'Canberra' },
+  'Austria':                   { area: 83871,   pop: 9.1,   capAlt: 171,  continent: 'Europe',   landlocked: true,  island: false, capital: 'Vienna' },
+  'Azerbaijan':                { area: 86600,   pop: 10.1,  capAlt: -28,  continent: 'Asia',     landlocked: true,  island: false, capital: 'Baku' },
+  'Bahamas':                   { area: 13943,   pop: 0.39,  capAlt: 0,    continent: 'N. America', landlocked: false, island: true, capital: 'Nassau' },
+  'Bahrain':                   { area: 765,     pop: 1.5,   capAlt: 5,    continent: 'Asia',     landlocked: false, island: true,  capital: 'Manama' },
+  'Bangladesh':                { area: 147570,  pop: 169.4, capAlt: 8,    continent: 'Asia',     landlocked: false, island: false, capital: 'Dhaka' },
+  'Barbados':                  { area: 430,     pop: 0.28,  capAlt: 0,    continent: 'N. America', landlocked: false, island: true, capital: 'Bridgetown' },
+  'Belarus':                   { area: 207600,  pop: 9.4,   capAlt: 231,  continent: 'Europe',   landlocked: true,  island: false, capital: 'Minsk' },
+  'Belgium':                   { area: 30528,   pop: 11.6,  capAlt: 56,   continent: 'Europe',   landlocked: false, island: false, capital: 'Brussels' },
+  'Belize':                    { area: 22966,   pop: 0.42,  capAlt: 5,    continent: 'N. America', landlocked: false, island: false, capital: 'Belmopan' },
+  'Benin':                     { area: 112622,  pop: 13.0,  capAlt: 244,  continent: 'Africa',   landlocked: false, island: false, capital: 'Porto-Novo' },
+  'Bhutan':                    { area: 38394,   pop: 0.78,  capAlt: 2334, continent: 'Asia',     landlocked: true,  island: false, capital: 'Thimphu' },
+  'Bolivia':                   { area: 1098581, pop: 12.1,  capAlt: 3640, continent: 'S. America', landlocked: true, island: false, capital: 'Sucre' },
+  'Bosnia and Herzegovina':    { area: 51209,   pop: 3.3,   capAlt: 511,  continent: 'Europe',   landlocked: false, island: false, capital: 'Sarajevo' },
+  'Botswana':                  { area: 581730,  pop: 2.6,   capAlt: 1014, continent: 'Africa',   landlocked: true,  island: false, capital: 'Gaborone' },
+  'Brazil':                    { area: 8515767, pop: 214.3, capAlt: 1172, continent: 'S. America', landlocked: false, island: false, capital: 'Brasília' },
+  'Brunei':                    { area: 5765,    pop: 0.44,  capAlt: 1,    continent: 'Asia',     landlocked: false, island: false, capital: 'Bandar Seri Begawan' },
+  'Bulgaria':                  { area: 110879,  pop: 6.5,   capAlt: 550,  continent: 'Europe',   landlocked: false, island: false, capital: 'Sofia' },
+  'Burkina Faso':              { area: 274222,  pop: 22.1,  capAlt: 316,  continent: 'Africa',   landlocked: true,  island: false, capital: 'Ouagadougou' },
+  'Burundi':                   { area: 27830,   pop: 12.6,  capAlt: 776,  continent: 'Africa',   landlocked: true,  island: false, capital: 'Gitega' },
+  'Cambodia':                  { area: 181035,  pop: 16.7,  capAlt: 12,   continent: 'Asia',     landlocked: false, island: false, capital: 'Phnom Penh' },
+  'Cameroon':                  { area: 475442,  pop: 27.2,  capAlt: 726,  continent: 'Africa',   landlocked: false, island: false, capital: 'Yaoundé' },
+  'Canada':                    { area: 9984670, pop: 38.2,  capAlt: 70,   continent: 'N. America', landlocked: false, island: false, capital: 'Ottawa' },
+  'Cape Verde':                { area: 4033,    pop: 0.56,  capAlt: 38,   continent: 'Africa',   landlocked: false, island: true,  capital: 'Praia' },
+  'Central African Republic':  { area: 622984,  pop: 5.0,   capAlt: 368,  continent: 'Africa',   landlocked: true,  island: false, capital: 'Bangui' },
+  'Chad':                      { area: 1284000, pop: 17.4,  capAlt: 295,  continent: 'Africa',   landlocked: true,  island: false, capital: "N'Djamena" },
+  'Chile':                     { area: 756102,  pop: 19.5,  capAlt: 520,  continent: 'S. America', landlocked: false, island: false, capital: 'Santiago' },
+  'China':                     { area: 9596960, pop: 1412.0,capAlt: 40,   continent: 'Asia',     landlocked: false, island: false, capital: 'Beijing' },
+  'Colombia':                  { area: 1141748, pop: 51.9,  capAlt: 2625, continent: 'S. America', landlocked: false, island: false, capital: 'Bogotá' },
+  'Comoros':                   { area: 2235,    pop: 0.89,  capAlt: 29,   continent: 'Africa',   landlocked: false, island: true,  capital: 'Moroni' },
+  'Congo':                     { area: 342000,  pop: 5.8,   capAlt: 320,  continent: 'Africa',   landlocked: false, island: false, capital: 'Brazzaville' },
+  'Costa Rica':                { area: 51100,   pop: 5.2,   capAlt: 1161, continent: 'N. America', landlocked: false, island: false, capital: 'San José' },
+  'Croatia':                   { area: 56594,   pop: 3.9,   capAlt: 122,  continent: 'Europe',   landlocked: false, island: false, capital: 'Zagreb' },
+  'Cuba':                      { area: 109884,  pop: 11.3,  capAlt: 59,   continent: 'N. America', landlocked: false, island: true, capital: 'Havana' },
+  'Cyprus':                    { area: 9251,    pop: 1.2,   capAlt: 162,  continent: 'Asia',     landlocked: false, island: true,  capital: 'Nicosia' },
+  'Czech Republic':            { area: 78866,   pop: 10.9,  capAlt: 202,  continent: 'Europe',   landlocked: true,  island: false, capital: 'Prague' },
+  'Czechia':                   { area: 78866,   pop: 10.9,  capAlt: 202,  continent: 'Europe',   landlocked: true,  island: false, capital: 'Prague' },
+  'Denmark':                   { area: 42924,   pop: 5.9,   capAlt: 24,   continent: 'Europe',   landlocked: false, island: false, capital: 'Copenhagen' },
+  'Djibouti':                  { area: 23200,   pop: 0.99,  capAlt: 29,   continent: 'Africa',   landlocked: false, island: false, capital: 'Djibouti' },
+  'Dominica':                  { area: 750,     pop: 0.072, capAlt: 14,   continent: 'N. America', landlocked: false, island: true, capital: 'Roseau' },
+  'Dominican Republic':        { area: 48671,   pop: 11.1,  capAlt: 14,   continent: 'N. America', landlocked: false, island: true, capital: 'Santo Domingo' },
+  'East Timor':                { area: 14874,   pop: 1.3,   capAlt: 8,    continent: 'Asia',     landlocked: false, island: true,  capital: 'Dili' },
+  'Ecuador':                   { area: 283561,  pop: 18.0,  capAlt: 2850, continent: 'S. America', landlocked: false, island: false, capital: 'Quito' },
+  'Egypt':                     { area: 1002450, pop: 104.2, capAlt: 74,   continent: 'Africa',   landlocked: false, island: false, capital: 'Cairo' },
+  'El Salvador':               { area: 21041,   pop: 6.5,   capAlt: 658,  continent: 'N. America', landlocked: false, island: false, capital: 'San Salvador' },
+  'Equatorial Guinea':         { area: 28051,   pop: 1.5,   capAlt: 37,   continent: 'Africa',   landlocked: false, island: false, capital: 'Malabo' },
+  'Eritrea':                   { area: 117600,  pop: 3.5,   capAlt: 2325, continent: 'Africa',   landlocked: false, island: false, capital: 'Asmara' },
+  'Estonia':                   { area: 45228,   pop: 1.3,   capAlt: 46,   continent: 'Europe',   landlocked: false, island: false, capital: 'Tallinn' },
+  'Eswatini':                  { area: 17364,   pop: 1.2,   capAlt: 1243, continent: 'Africa',   landlocked: true,  island: false, capital: 'Mbabane' },
+  'Ethiopia':                  { area: 1104300, pop: 123.4, capAlt: 2355, continent: 'Africa',   landlocked: true,  island: false, capital: 'Addis Ababa' },
+  'Fiji':                      { area: 18274,   pop: 0.93,  capAlt: 18,   continent: 'Oceania',  landlocked: false, island: true,  capital: 'Suva' },
+  'Finland':                   { area: 338424,  pop: 5.5,   capAlt: 26,   continent: 'Europe',   landlocked: false, island: false, capital: 'Helsinki' },
+  'France':                    { area: 551695,  pop: 67.9,  capAlt: 35,   continent: 'Europe',   landlocked: false, island: false, capital: 'Paris' },
+  'Gabon':                     { area: 267668,  pop: 2.3,   capAlt: 15,   continent: 'Africa',   landlocked: false, island: false, capital: 'Libreville' },
+  'Gambia':                    { area: 11295,   pop: 2.5,   capAlt: 17,   continent: 'Africa',   landlocked: false, island: false, capital: 'Banjul' },
+  'Georgia':                   { area: 69700,   pop: 3.7,   capAlt: 490,  continent: 'Asia',     landlocked: false, island: false, capital: 'Tbilisi' },
+  'Germany':                   { area: 357114,  pop: 83.8,  capAlt: 34,   continent: 'Europe',   landlocked: false, island: false, capital: 'Berlin' },
+  'Ghana':                     { area: 238533,  pop: 33.5,  capAlt: 61,   continent: 'Africa',   landlocked: false, island: false, capital: 'Accra' },
+  'Greece':                    { area: 131957,  pop: 10.4,  capAlt: 70,   continent: 'Europe',   landlocked: false, island: false, capital: 'Athens' },
+  'Grenada':                   { area: 344,     pop: 0.12,  capAlt: 6,    continent: 'N. America', landlocked: false, island: true, capital: "St. George's" },
+  'Guatemala':                 { area: 108889,  pop: 17.6,  capAlt: 1530, continent: 'N. America', landlocked: false, island: false, capital: 'Guatemala City' },
+  'Guinea':                    { area: 245857,  pop: 13.5,  capAlt: 27,   continent: 'Africa',   landlocked: false, island: false, capital: 'Conakry' },
+  'Guinea-Bissau':             { area: 36125,   pop: 2.0,   capAlt: 2,    continent: 'Africa',   landlocked: false, island: false, capital: 'Bissau' },
+  'Guyana':                    { area: 214969,  pop: 0.79,  capAlt: 6,    continent: 'S. America', landlocked: false, island: false, capital: 'Georgetown' },
+  'Haiti':                     { area: 27750,   pop: 11.5,  capAlt: 37,   continent: 'N. America', landlocked: false, island: true, capital: 'Port-au-Prince' },
+  'Honduras':                  { area: 112492,  pop: 10.3,  capAlt: 1004, continent: 'N. America', landlocked: false, island: false, capital: 'Tegucigalpa' },
+  'Hungary':                   { area: 93028,   pop: 9.7,   capAlt: 96,   continent: 'Europe',   landlocked: true,  island: false, capital: 'Budapest' },
+  'Iceland':                   { area: 103000,  pop: 0.37,  capAlt: 12,   continent: 'Europe',   landlocked: false, island: true,  capital: 'Reykjavik' },
+  'India':                     { area: 3287263, pop: 1393.4,capAlt: 216,  continent: 'Asia',     landlocked: false, island: false, capital: 'New Delhi' },
+  'Indonesia':                 { area: 1904569, pop: 273.8, capAlt: -6,   continent: 'Asia',     landlocked: false, island: true,  capital: 'Jakarta' },
+  'Iran':                      { area: 1648195, pop: 85.0,  capAlt: 1191, continent: 'Asia',     landlocked: false, island: false, capital: 'Tehran' },
+  'Iraq':                      { area: 438317,  pop: 42.2,  capAlt: 41,   continent: 'Asia',     landlocked: false, island: false, capital: 'Baghdad' },
+  'Ireland':                   { area: 70273,   pop: 5.1,   capAlt: 8,    continent: 'Europe',   landlocked: false, island: true,  capital: 'Dublin' },
+  'Israel':                    { area: 20770,   pop: 9.4,   capAlt: 754,  continent: 'Asia',     landlocked: false, island: false, capital: 'Jerusalem' },
+  'Italy':                     { area: 301336,  pop: 60.4,  capAlt: 21,   continent: 'Europe',   landlocked: false, island: false, capital: 'Rome' },
+  'Ivory Coast':               { area: 322463,  pop: 27.5,  capAlt: 231,  continent: 'Africa',   landlocked: false, island: false, capital: 'Yamoussoukro' },
+  'Jamaica':                   { area: 10991,   pop: 2.9,   capAlt: 8,    continent: 'N. America', landlocked: false, island: true, capital: 'Kingston' },
+  'Japan':                     { area: 377975,  pop: 125.7, capAlt: 40,   continent: 'Asia',     landlocked: false, island: true,  capital: 'Tokyo' },
+  'Jordan':                    { area: 89342,   pop: 10.3,  capAlt: 777,  continent: 'Asia',     landlocked: false, island: false, capital: 'Amman' },
+  'Kazakhstan':                { area: 2724900, pop: 19.1,  capAlt: 347,  continent: 'Asia',     landlocked: true,  island: false, capital: 'Astana' },
+  'Kenya':                     { area: 580367,  pop: 56.2,  capAlt: 1661, continent: 'Africa',   landlocked: false, island: false, capital: 'Nairobi' },
+  'Kiribati':                  { area: 811,     pop: 0.12,  capAlt: 2,    continent: 'Oceania',  landlocked: false, island: true,  capital: 'South Tarawa' },
+  'Kosovo':                    { area: 10887,   pop: 1.8,   capAlt: 652,  continent: 'Europe',   landlocked: true,  island: false, capital: 'Pristina' },
+  'Kuwait':                    { area: 17818,   pop: 4.3,   capAlt: 55,   continent: 'Asia',     landlocked: false, island: false, capital: 'Kuwait City' },
+  'Kyrgyzstan':                { area: 199951,  pop: 6.7,   capAlt: 756,  continent: 'Asia',     landlocked: true,  island: false, capital: 'Bishkek' },
+  'Laos':                      { area: 236800,  pop: 7.4,   capAlt: 171,  continent: 'Asia',     landlocked: true,  island: false, capital: 'Vientiane' },
+  'Latvia':                    { area: 64589,   pop: 1.8,   capAlt: 7,    continent: 'Europe',   landlocked: false, island: false, capital: 'Riga' },
+  'Lebanon':                   { area: 10452,   pop: 6.8,   capAlt: 1100, continent: 'Asia',     landlocked: false, island: false, capital: 'Beirut' },
+  'Lesotho':                   { area: 30355,   pop: 2.2,   capAlt: 1624, continent: 'Africa',   landlocked: true,  island: false, capital: 'Maseru' },
+  'Liberia':                   { area: 111369,  pop: 5.2,   capAlt: 21,   continent: 'Africa',   landlocked: false, island: false, capital: 'Monrovia' },
+  'Libya':                     { area: 1759540, pop: 7.1,   capAlt: 81,   continent: 'Africa',   landlocked: false, island: false, capital: 'Tripoli' },
+  'Liechtenstein':             { area: 160,     pop: 0.038, capAlt: 455,  continent: 'Europe',   landlocked: true,  island: false, capital: 'Vaduz' },
+  'Lithuania':                 { area: 65300,   pop: 2.8,   capAlt: 156,  continent: 'Europe',   landlocked: false, island: false, capital: 'Vilnius' },
+  'Luxembourg':                { area: 2586,    pop: 0.64,  capAlt: 370,  continent: 'Europe',   landlocked: true,  island: false, capital: 'Luxembourg City' },
+  'Madagascar':                { area: 587041,  pop: 28.9,  capAlt: 1276, continent: 'Africa',   landlocked: false, island: true,  capital: 'Antananarivo' },
+  'Malawi':                    { area: 118484,  pop: 20.4,  capAlt: 1030, continent: 'Africa',   landlocked: true,  island: false, capital: 'Lilongwe' },
+  'Malaysia':                  { area: 329847,  pop: 32.7,  capAlt: 22,   continent: 'Asia',     landlocked: false, island: false, capital: 'Kuala Lumpur' },
+  'Maldives':                  { area: 298,     pop: 0.54,  capAlt: 1,    continent: 'Asia',     landlocked: false, island: true,  capital: 'Malé' },
+  'Mali':                      { area: 1240192, pop: 22.4,  capAlt: 381,  continent: 'Africa',   landlocked: true,  island: false, capital: 'Bamako' },
+  'Malta':                     { area: 316,     pop: 0.52,  capAlt: 61,   continent: 'Europe',   landlocked: false, island: true,  capital: 'Valletta' },
+  'Marshall Islands':          { area: 181,     pop: 0.042, capAlt: 2,    continent: 'Oceania',  landlocked: false, island: true,  capital: 'Majuro' },
+  'Mauritania':                { area: 1030700, pop: 4.7,   capAlt: 5,    continent: 'Africa',   landlocked: false, island: false, capital: 'Nouakchott' },
+  'Mauritius':                 { area: 2040,    pop: 1.3,   capAlt: 4,    continent: 'Africa',   landlocked: false, island: true,  capital: 'Port Louis' },
+  'Mexico':                    { area: 1964375, pop: 130.3, capAlt: 2240, continent: 'N. America', landlocked: false, island: false, capital: 'Mexico City' },
+  'Micronesia':                { area: 702,     pop: 0.11,  capAlt: 64,   continent: 'Oceania',  landlocked: false, island: true,  capital: 'Palikir' },
+  'Moldova':                   { area: 33846,   pop: 2.6,   capAlt: 122,  continent: 'Europe',   landlocked: true,  island: false, capital: 'Chișinău' },
+  'Monaco':                    { area: 2,       pop: 0.039, capAlt: 16,   continent: 'Europe',   landlocked: false, island: false, capital: 'Monaco' },
+  'Mongolia':                  { area: 1564116, pop: 3.4,   capAlt: 1350, continent: 'Asia',     landlocked: true,  island: false, capital: 'Ulaanbaatar' },
+  'Montenegro':                { area: 13812,   pop: 0.62,  capAlt: 60,   continent: 'Europe',   landlocked: false, island: false, capital: 'Podgorica' },
+  'Morocco':                   { area: 446550,  pop: 37.5,  capAlt: 540,  continent: 'Africa',   landlocked: false, island: false, capital: 'Rabat' },
+  'Mozambique':                { area: 801590,  pop: 32.8,  capAlt: 70,   continent: 'Africa',   landlocked: false, island: false, capital: 'Maputo' },
+  'Myanmar':                   { area: 676578,  pop: 54.4,  capAlt: 51,   continent: 'Asia',     landlocked: false, island: false, capital: 'Naypyidaw' },
+  'Namibia':                   { area: 824292,  pop: 2.6,   capAlt: 1728, continent: 'Africa',   landlocked: false, island: false, capital: 'Windhoek' },
+  'Nauru':                     { area: 21,      pop: 0.011, capAlt: 1,    continent: 'Oceania',  landlocked: false, island: true,  capital: 'Yaren' },
+  'Nepal':                     { area: 147181,  pop: 29.0,  capAlt: 1355, continent: 'Asia',     landlocked: true,  island: false, capital: 'Kathmandu' },
+  'Netherlands':               { area: 41543,   pop: 17.6,  capAlt: -2,   continent: 'Europe',   landlocked: false, island: false, capital: 'Amsterdam' },
+  'New Zealand':               { area: 268021,  pop: 5.1,   capAlt: 8,    continent: 'Oceania',  landlocked: false, island: true,  capital: 'Wellington' },
+  'Nicaragua':                 { area: 130373,  pop: 6.7,   capAlt: 56,   continent: 'N. America', landlocked: false, island: false, capital: 'Managua' },
+  'Niger':                     { area: 1267000, pop: 25.2,  capAlt: 207,  continent: 'Africa',   landlocked: true,  island: false, capital: 'Niamey' },
+  'Nigeria':                   { area: 923768,  pop: 218.5, capAlt: 287,  continent: 'Africa',   landlocked: false, island: false, capital: 'Abuja' },
+  'North Korea':               { area: 120538,  pop: 25.9,  capAlt: 37,   continent: 'Asia',     landlocked: false, island: false, capital: 'Pyongyang' },
+  'North Macedonia':           { area: 25713,   pop: 2.1,   capAlt: 240,  continent: 'Europe',   landlocked: true,  island: false, capital: 'Skopje' },
+  'Norway':                    { area: 385207,  pop: 5.4,   capAlt: 23,   continent: 'Europe',   landlocked: false, island: false, capital: 'Oslo' },
+  'Oman':                      { area: 309500,  pop: 4.5,   capAlt: 15,   continent: 'Asia',     landlocked: false, island: false, capital: 'Muscat' },
+  'Pakistan':                  { area: 881912,  pop: 231.4, capAlt: 508,  continent: 'Asia',     landlocked: false, island: false, capital: 'Islamabad' },
+  'Palau':                     { area: 459,     pop: 0.018, capAlt: 33,   continent: 'Oceania',  landlocked: false, island: true,  capital: 'Ngerulmud' },
+  'Palestine':                 { area: 6020,    pop: 5.4,   capAlt: 760,  continent: 'Asia',     landlocked: false, island: false, capital: 'Ramallah' },
+  'Panama':                    { area: 75417,   pop: 4.4,   capAlt: 23,   continent: 'N. America', landlocked: false, island: false, capital: 'Panama City' },
+  'Papua New Guinea':          { area: 462840,  pop: 10.3,  capAlt: 39,   continent: 'Oceania',  landlocked: false, island: true,  capital: 'Port Moresby' },
+  'Paraguay':                  { area: 406752,  pop: 7.4,   capAlt: 64,   continent: 'S. America', landlocked: true, island: false, capital: 'Asunción' },
+  'Peru':                      { area: 1285216, pop: 33.4,  capAlt: 154,  continent: 'S. America', landlocked: false, island: false, capital: 'Lima' },
+  'Philippines':               { area: 300000,  pop: 113.9, capAlt: 16,   continent: 'Asia',     landlocked: false, island: true,  capital: 'Manila' },
+  'Poland':                    { area: 312696,  pop: 37.8,  capAlt: 107,  continent: 'Europe',   landlocked: false, island: false, capital: 'Warsaw' },
+  'Portugal':                  { area: 92212,   pop: 10.3,  capAlt: 55,   continent: 'Europe',   landlocked: false, island: false, capital: 'Lisbon' },
+  'Qatar':                     { area: 11586,   pop: 2.9,   capAlt: 10,   continent: 'Asia',     landlocked: false, island: false, capital: 'Doha' },
+  'Romania':                   { area: 238397,  pop: 19.0,  capAlt: 85,   continent: 'Europe',   landlocked: false, island: false, capital: 'Bucharest' },
+  'Russia':                    { area: 17098242,pop: 144.1, capAlt: 156,  continent: 'Europe',   landlocked: false, island: false, capital: 'Moscow' },
+  'Rwanda':                    { area: 26338,   pop: 13.5,  capAlt: 1567, continent: 'Africa',   landlocked: true,  island: false, capital: 'Kigali' },
+  'Saint Kitts and Nevis':     { area: 261,     pop: 0.053, capAlt: 30,   continent: 'N. America', landlocked: false, island: true, capital: 'Basseterre' },
+  'Saint Lucia':               { area: 616,     pop: 0.18,  capAlt: 14,   continent: 'N. America', landlocked: false, island: true, capital: 'Castries' },
+  'Saint Vincent and the Grenadines': { area: 389, pop: 0.11, capAlt: 13, continent: 'N. America', landlocked: false, island: true, capital: 'Kingstown' },
+  'Samoa':                     { area: 2842,    pop: 0.22,  capAlt: 6,    continent: 'Oceania',  landlocked: false, island: true,  capital: 'Apia' },
+  'San Marino':                { area: 61,      pop: 0.034, capAlt: 675,  continent: 'Europe',   landlocked: true,  island: false, capital: 'City of San Marino' },
+  'Sao Tome and Principe':     { area: 964,     pop: 0.23,  capAlt: 6,    continent: 'Africa',   landlocked: false, island: true,  capital: 'São Tomé' },
+  'Saudi Arabia':              { area: 2149690, pop: 35.3,  capAlt: 612,  continent: 'Asia',     landlocked: false, island: false, capital: 'Riyadh' },
+  'Senegal':                   { area: 196722,  pop: 17.2,  capAlt: 24,   continent: 'Africa',   landlocked: false, island: false, capital: 'Dakar' },
+  'Serbia':                    { area: 77474,   pop: 6.8,   capAlt: 117,  continent: 'Europe',   landlocked: true,  island: false, capital: 'Belgrade' },
+  'Seychelles':                { area: 452,     pop: 0.099, capAlt: 2,    continent: 'Africa',   landlocked: false, island: true,  capital: 'Victoria' },
+  'Sierra Leone':              { area: 71740,   pop: 8.2,   capAlt: 9,    continent: 'Africa',   landlocked: false, island: false, capital: 'Freetown' },
+  'Singapore':                 { area: 728,     pop: 5.7,   capAlt: 15,   continent: 'Asia',     landlocked: false, island: true,  capital: 'Singapore' },
+  'Slovakia':                  { area: 49035,   pop: 5.5,   capAlt: 230,  continent: 'Europe',   landlocked: true,  island: false, capital: 'Bratislava' },
+  'Slovenia':                  { area: 20273,   pop: 2.1,   capAlt: 295,  continent: 'Europe',   landlocked: false, island: false, capital: 'Ljubljana' },
+  'Solomon Islands':           { area: 28896,   pop: 0.72,  capAlt: 8,    continent: 'Oceania',  landlocked: false, island: true,  capital: 'Honiara' },
+  'Somalia':                   { area: 637657,  pop: 17.1,  capAlt: 9,    continent: 'Africa',   landlocked: false, island: false, capital: 'Mogadishu' },
+  'South Africa':              { area: 1221037, pop: 59.4,  capAlt: 1320, continent: 'Africa',   landlocked: false, island: false, capital: 'Pretoria' },
+  'South Korea':               { area: 100210,  pop: 51.7,  capAlt: 38,   continent: 'Asia',     landlocked: false, island: false, capital: 'Seoul' },
+  'South Sudan':               { area: 644329,  pop: 11.2,  capAlt: 455,  continent: 'Africa',   landlocked: true,  island: false, capital: 'Juba' },
+  'Spain':                     { area: 505990,  pop: 47.3,  capAlt: 667,  continent: 'Europe',   landlocked: false, island: false, capital: 'Madrid' },
+  'Sri Lanka':                 { area: 65610,   pop: 22.2,  capAlt: 7,    continent: 'Asia',     landlocked: false, island: true,  capital: 'Sri Jayawardenepura Kotte' },
+  'Sudan':                     { area: 1861484, pop: 45.7,  capAlt: 382,  continent: 'Africa',   landlocked: false, island: false, capital: 'Khartoum' },
+  'Suriname':                  { area: 163820,  pop: 0.62,  capAlt: 6,    continent: 'S. America', landlocked: false, island: false, capital: 'Paramaribo' },
+  'Sweden':                    { area: 450295,  pop: 10.4,  capAlt: 28,   continent: 'Europe',   landlocked: false, island: false, capital: 'Stockholm' },
+  'Switzerland':               { area: 41285,   pop: 8.7,   capAlt: 549,  continent: 'Europe',   landlocked: true,  island: false, capital: 'Bern' },
+  'Syria':                     { area: 185180,  pop: 21.3,  capAlt: 691,  continent: 'Asia',     landlocked: false, island: false, capital: 'Damascus' },
+  'Taiwan':                    { area: 36193,   pop: 23.6,  capAlt: 9,    continent: 'Asia',     landlocked: false, island: true,  capital: 'Taipei' },
+  'Tajikistan':                { area: 143100,  pop: 10.0,  capAlt: 799,  continent: 'Asia',     landlocked: true,  island: false, capital: 'Dushanbe' },
+  'Tanzania':                  { area: 945087,  pop: 63.3,  capAlt: 1800, continent: 'Africa',   landlocked: false, island: false, capital: 'Dodoma' },
+  'Thailand':                  { area: 513120,  pop: 71.6,  capAlt: 21,   continent: 'Asia',     landlocked: false, island: false, capital: 'Bangkok' },
+  'Timor-Leste':               { area: 14874,   pop: 1.3,   capAlt: 8,    continent: 'Asia',     landlocked: false, island: true,  capital: 'Dili' },
+  'Togo':                      { area: 56785,   pop: 8.5,   capAlt: 30,   continent: 'Africa',   landlocked: false, island: false, capital: 'Lomé' },
+  'Tonga':                     { area: 747,     pop: 0.101, capAlt: 3,    continent: 'Oceania',  landlocked: false, island: true,  capital: "Nuku'alofa" },
+  'Trinidad and Tobago':       { area: 5130,    pop: 1.5,   capAlt: 11,   continent: 'N. America', landlocked: false, island: true, capital: 'Port of Spain' },
+  'Tunisia':                   { area: 163610,  pop: 11.9,  capAlt: 228,  continent: 'Africa',   landlocked: false, island: false, capital: 'Tunis' },
+  'Turkey':                    { area: 783562,  pop: 84.3,  capAlt: 938,  continent: 'Asia',     landlocked: false, island: false, capital: 'Ankara' },
+  'Turkmenistan':              { area: 488100,  pop: 6.0,   capAlt: 211,  continent: 'Asia',     landlocked: true,  island: false, capital: 'Ashgabat' },
+  'Tuvalu':                    { area: 26,      pop: 0.011, capAlt: 2,    continent: 'Oceania',  landlocked: false, island: true,  capital: 'Funafuti' },
+  'Uganda':                    { area: 241038,  pop: 47.1,  capAlt: 1190, continent: 'Africa',   landlocked: true,  island: false, capital: 'Kampala' },
+  'Ukraine':                   { area: 603550,  pop: 43.5,  capAlt: 165,  continent: 'Europe',   landlocked: false, island: false, capital: 'Kyiv' },
+  'United Arab Emirates':      { area: 83600,   pop: 9.3,   capAlt: 5,    continent: 'Asia',     landlocked: false, island: false, capital: 'Abu Dhabi' },
+  'United Kingdom':            { area: 242495,  pop: 67.6,  capAlt: 11,   continent: 'Europe',   landlocked: false, island: true,  capital: 'London' },
+  'United States':             { area: 9372610, pop: 334.5, capAlt: 14,   continent: 'N. America', landlocked: false, island: false, capital: 'Washington D.C.' },
+  'Uruguay':                   { area: 176215,  pop: 3.5,   capAlt: 43,   continent: 'S. America', landlocked: false, island: false, capital: 'Montevideo' },
+  'Uzbekistan':                { area: 448978,  pop: 35.3,  capAlt: 455,  continent: 'Asia',     landlocked: true,  island: false, capital: 'Tashkent' },
+  'Vanuatu':                   { area: 12189,   pop: 0.31,  capAlt: 22,   continent: 'Oceania',  landlocked: false, island: true,  capital: 'Port Vila' },
+  'Vatican City':              { area: 0.44,    pop: 0.0008,capAlt: 75,   continent: 'Europe',   landlocked: true,  island: false, capital: 'Vatican City' },
+  'Venezuela':                 { area: 916445,  pop: 28.3,  capAlt: 900,  continent: 'S. America', landlocked: false, island: false, capital: 'Caracas' },
+  'Vietnam':                   { area: 331212,  pop: 97.3,  capAlt: 21,   continent: 'Asia',     landlocked: false, island: false, capital: 'Hanoi' },
+  'Yemen':                     { area: 527968,  pop: 33.7,  capAlt: 2250, continent: 'Asia',     landlocked: false, island: false, capital: "Sana'a" },
+  'Zambia':                    { area: 752618,  pop: 19.5,  capAlt: 1279, continent: 'Africa',   landlocked: true,  island: false, capital: 'Lusaka' },
+  'Zimbabwe':                  { area: 390757,  pop: 15.9,  capAlt: 1490, continent: 'Africa',   landlocked: true,  island: false, capital: 'Harare' },
+};
+
+const WORLD_AREA = 149000000; // km² total land area
+const WORLD_POP  = 8045;      // million
+
+// ── COUNTRY LIST & FLAGS ──────────────────────────────────────────────────────
+const countryList = Object.keys(countryData).filter(c => c !== 'Czechia' && c !== 'East Timor').sort();
+
+const flags = {
+  'Afghanistan': '🇦🇫','Albania': '🇦🇱','Algeria': '🇩🇿','Andorra': '🇦🇩','Angola': '🇦🇴','Argentina': '🇦🇷','Armenia': '🇦🇲','Australia': '🇦🇺',
+  'Austria': '🇦🇹','Azerbaijan': '🇦🇿','Bahamas': '🇧🇸','Bahrain': '🇧🇭','Bangladesh': '🇧🇩','Barbados': '🇧🇧','Belarus': '🇧🇾','Belgium': '🇧🇪',
+  'Belize': '🇧🇿','Benin': '🇧🇯','Bhutan': '🇧🇹','Bolivia': '🇧🇴','Bosnia and Herzegovina': '🇧🇦','Botswana': '🇧🇼','Brazil': '🇧🇷','Brunei': '🇧🇳',
+  'Bulgaria': '🇧🇬','Burkina Faso': '🇧🇫','Burundi': '🇧🇮','Cambodia': '🇰🇭','Cameroon': '🇨🇲','Canada': '🇨🇦','Cape Verde': '🇨🇻','Central African Republic': '🇨🇫',
+  'Chad': '🇹🇩','Chile': '🇨🇱','China': '🇨🇳','Colombia': '🇨🇴','Comoros': '🇰🇲','Congo': '🇨🇬','Costa Rica': '🇨🇷','Croatia': '🇭🇷','Cuba': '🇨🇺','Cyprus': '🇨🇾',
+  'Czech Republic': '🇨🇿','Denmark': '🇩🇰','Djibouti': '🇩🇯','Dominica': '🇩🇲','Dominican Republic': '🇩🇴','Ecuador': '🇪🇨',
+  'Egypt': '🇪🇬','El Salvador': '🇸🇻','Equatorial Guinea': '🇬🇶','Eritrea': '🇪🇷','Estonia': '🇪🇪','Eswatini': '🇸🇿','Ethiopia': '🇪🇹','Fiji': '🇫🇯',
+  'Finland': '🇫🇮','France': '🇫🇷','Gabon': '🇬🇦','Gambia': '🇬🇲','Georgia': '🇬🇪','Germany': '🇩🇪','Ghana': '🇬🇭','Greece': '🇬🇷','Grenada': '🇬🇩','Guatemala': '🇬🇹',
+  'Guinea': '🇬🇳','Guinea-Bissau': '🇬🇼','Guyana': '🇬🇾','Haiti': '🇭🇹','Honduras': '🇭🇳','Hungary': '🇭🇺','Iceland': '🇮🇸','India': '🇮🇳','Indonesia': '🇮🇩','Iran': '🇮🇷',
+  'Iraq': '🇮🇶','Ireland': '🇮🇪','Israel': '🇮🇱','Italy': '🇮🇹','Ivory Coast': '🇨🇮','Jamaica': '🇯🇲','Japan': '🇯🇵','Jordan': '🇯🇴','Kazakhstan': '🇰🇿','Kenya': '🇰🇪',
+  'Kiribati': '🇰🇮','Kosovo': '🇽🇰','Kuwait': '🇰🇼','Kyrgyzstan': '🇰🇬','Laos': '🇱🇦','Latvia': '🇱🇻','Lebanon': '🇱🇧','Lesotho': '🇱🇸','Liberia': '🇱🇷','Libya': '🇱🇾',
+  'Liechtenstein': '🇱🇮','Lithuania': '🇱🇹','Luxembourg': '🇱🇺','Madagascar': '🇲🇬','Malawi': '🇲🇼','Malaysia': '🇲🇾','Maldives': '🇲🇻','Mali': '🇲🇱','Malta': '🇲🇹','Marshall Islands': '🇲🇭',
+  'Mauritania': '🇲🇷','Mauritius': '🇲🇺','Mexico': '🇲🇽','Micronesia': '🇫🇲','Moldova': '🇲🇩','Monaco': '🇲🇨','Mongolia': '🇲🇳','Montenegro': '🇲🇪','Morocco': '🇲🇦','Mozambique': '🇲🇿',
+  'Myanmar': '🇲🇲','Namibia': '🇳🇦','Nauru': '🇳🇷','Nepal': '🇳🇵','Netherlands': '🇳🇱','New Zealand': '🇳🇿','Nicaragua': '🇳🇮','Niger': '🇳🇪','Nigeria': '🇳🇬','North Korea': '🇰🇵',
+  'North Macedonia': '🇲🇰','Norway': '🇳🇴','Oman': '🇴🇲','Pakistan': '🇵🇰','Palau': '🇵🇼','Palestine': '🇵🇸','Panama': '🇵🇦','Papua New Guinea': '🇵🇬','Paraguay': '🇵🇾','Peru': '🇵🇪',
+  'Philippines': '🇵🇭','Poland': '🇵🇱','Portugal': '🇵🇹','Qatar': '🇶🇦','Romania': '🇷🇴','Russia': '🇷🇺','Rwanda': '🇷🇼','Saint Kitts and Nevis': '🇰🇳','Saint Lucia': '🇱🇨','Saint Vincent and the Grenadines': '🇻🇨',
+  'Samoa': '🇼🇸','San Marino': '🇸🇲','Sao Tome and Principe': '🇸🇹','Saudi Arabia': '🇸🇦','Senegal': '🇸🇳','Serbia': '🇷🇸','Seychelles': '🇸🇨','Sierra Leone': '🇸🇱','Singapore': '🇸🇬','Slovakia': '🇸🇰',
+  'Slovenia': '🇸🇮','Solomon Islands': '🇸🇧','Somalia': '🇸🇴','South Africa': '🇿🇦','South Korea': '🇰🇷','South Sudan': '🇸🇸','Spain': '🇪🇸','Sri Lanka': '🇱🇰','Sudan': '🇸🇩','Suriname': '🇸🇷',
+  'Sweden': '🇸🇪','Switzerland': '🇨🇭','Syria': '🇸🇾','Taiwan': '🇹🇼','Tajikistan': '🇹🇯','Tanzania': '🇹🇿','Thailand': '🇹🇭','Timor-Leste': '🇹🇱','Togo': '🇹🇬','Tonga': '🇹🇴',
+  'Trinidad and Tobago': '🇹🇹','Tunisia': '🇹🇳','Turkey': '🇹🇷','Turkmenistan': '🇹🇲','Tuvalu': '🇹🇻','Uganda': '🇺🇬','Ukraine': '🇺🇦','United Arab Emirates': '🇦🇪','United Kingdom': '🇬🇧','United States': '🇺🇸',
+  'Uruguay': '🇺🇾','Uzbekistan': '🇺🇿','Vanuatu': '🇻🇺','Vatican City': '🇻🇦','Venezuela': '🇻🇪','Vietnam': '🇻🇳','Yemen': '🇾🇪','Zambia': '🇿🇲','Zimbabwe': '🇿🇼'
+};
+
+const countryFacts = {
+  'Afghanistan': 'The Wakhan Corridor — a narrow strip of land — was created as a buffer zone between the Russian and British Empires in the 19th century.',
+  'Albania': 'During the Cold War, dictator Enver Hoxha ordered the construction of over 170,000 concrete bunkers across the country — roughly one for every four citizens.',
+  'Algeria': 'Snow occasionally falls on the Algerian Sahara, one of the world\'s hottest deserts, sometimes blanketing the dunes in white.',
+  'Andorra': 'Andorra is co-ruled by two princes: the President of France and the Bishop of Urgell in Spain — a feudal arrangement dating back to 1278.',
+  'Angola': 'Angola is still in the process of clearing landmines left over from its 27-year civil war, which ended in 2002.',
+  'Argentina': 'Welsh settlers colonised parts of Patagonia in the 19th century; Welsh is still spoken in the Chubut province today.',
+  'Armenia': 'Armenia was the first country in the world to adopt Christianity as its state religion, in 301 AD.',
+  'Australia': 'The Dingo Fence — built to protect sheep — stretches over 5,600 km, making it one of the longest structures on Earth.',
+  'Austria': 'Vienna operates one of the world\'s largest social housing systems, with over 60% of residents living in city-owned or subsidised housing.',
+  'Azerbaijan': 'Natural gas seeps ignite spontaneously at Yanar Dag, creating hillsides that have burned continuously for decades.',
+  'Bahamas': 'The Bahamas contains some of the world\'s deepest and largest underwater blue holes, including the 202-metre-deep Dean\'s Blue Hole.',
+  'Bahrain': 'Bahrain was one of the first Gulf states to shift its economy away from oil towards banking and finance.',
+  'Bangladesh': 'Farmers in flood-prone Bangladesh have developed floating gardens — rafts of vegetation — to grow crops during months-long floods.',
+  'Barbados': 'Barbados became a republic in November 2021, removing the British monarch as head of state after 55 years of independence.',
+  'Belarus': 'Soviet-era symbols remain widely in use in Belarus, which never fully de-Sovietised after 1991 — including the KGB name for its security service.',
+  'Belgium': 'Belgium once went 541 days without a government after the 2010 elections — a world record for peacetime government formation.',
+  'Belize': 'Belize is the only country in Central America where English is the official language, a legacy of British colonial rule.',
+  'Benin': 'Benin is considered the birthplace of Vodun (Voodoo), which remains a recognised official religion there.',
+  'Bhutan': 'Bhutan is the only country in the world that officially measures Gross National Happiness as a policy metric alongside GDP.',
+  'Bolivia': 'Bolivia is one of only two countries in the world with two capitals: Sucre (constitutional) and La Paz (seat of government).',
+  'Bosnia and Herzegovina': 'Bosnia has a rotating three-member presidency, with one Bosniak, one Serb, and one Croat member — a structure from the 1995 Dayton Agreement.',
+  'Botswana': 'Botswana has been a stable multi-party democracy since independence in 1966, one of Africa\'s most consistent democratic records.',
+  'Brazil': 'The Amazon contains dozens of uncontacted indigenous tribes — communities with no known contact with the outside world.',
+  'Brunei': 'Brunei has one of the highest GDP per capita in Asia, largely due to oil and gas revenues, and charges no income tax.',
+  'Bulgaria': 'In some parts of Bulgaria, nodding your head can mean "no" while shaking it means "yes" — the opposite of most countries.',
+  'Burkina Faso': 'The name Burkina Faso translates as "Land of Incorruptible People" in Mooré and Dioula, chosen at independence in 1984.',
+  'Burundi': 'Burundi\'s royal drumming tradition, known as Karyenda, is recognised by UNESCO as an intangible cultural heritage.',
+  'Cambodia': 'The jungle around Angkor Wat has reclaimed many temple walls, with giant banyan tree roots splitting ancient stones.',
+  'Cameroon': 'Cameroon is often called "Africa in miniature" because it contains nearly every type of climate and landscape found across the continent.',
+  'Canada': 'Canada contains more lakes than the rest of the world combined, holding roughly 60% of the planet\'s fresh lake water.',
+  'Cape Verde': 'Cape Verde is a volcanic archipelago in the Atlantic Ocean, formed by a hotspot — the same geological process that created Hawaii.',
+  'Central African Republic': 'The Central African Republic has one of the world\'s lowest population densities for a country its size, with vast unpopulated forests.',
+  'Chad': 'Lake Chad has shrunk by about 90% since the 1960s due to climate change and irrigation — once one of Africa\'s largest lakes.',
+  'Chile': 'Chile is the world\'s longest and narrowest country, stretching 4,300 km from north to south but averaging just 177 km wide.',
+  'China': 'Despite spanning five geographical time zones, China uses a single national time zone (UTC+8) across the entire country.',
+  'Colombia': 'Colombia produces over 70% of the world\'s emeralds, more than any other country.',
+  'Comoros': 'Comoros has experienced more coup attempts per capita than almost any other country — over 20 since independence in 1975.',
+  'Congo': 'Brazzaville and Kinshasa — capitals of the Republic of Congo and DR Congo — face each other across the Congo River, making them the world\'s closest pair of capital cities.',
+  'Costa Rica': 'Costa Rica abolished its military in 1948 and has maintained no standing army ever since, redirecting defence spending to education and healthcare.',
+  'Croatia': 'The necktie originated in Croatia — 17th-century Croatian soldiers wore distinctive cravats that French soldiers adopted and spread across Europe.',
+  'Cuba': 'American-made cars from the 1950s are still widely driven in Cuba, kept running by improvised mechanics due to decades of trade embargo.',
+  'Cyprus': 'Cyprus remains divided by a UN buffer zone — the Green Line — since Turkey\'s military intervention in 1974.',
+  'Czech Republic': 'The Sedlec Ossuary near Kutná Hora is a church decorated entirely with human bones and skulls — estimated to hold the remains of 40,000 people.',
+  'Denmark': 'In Denmark, parents must choose a baby name from an approved government list of around 7,000 names — unlisted names require special approval.',
+  'Djibouti': 'Djibouti sits at the Bab-el-Mandeb strait, one of the world\'s busiest shipping chokepoints, with around 30% of global shipping passing nearby.',
+  'Dominica': 'Dominica is home to the world\'s second-largest boiling lake — a flooded volcanic fumarole of violently bubbling, greyish-blue water.',
+  'Dominican Republic': 'The only known deposits of larimar, a rare blue semi-precious stone, are found in a single mine in the Dominican Republic.',
+  'Ecuador': 'Ecuador takes its name directly from the equator, which runs through the country — one of only a few countries named after a geographical feature.',
+  'Egypt': 'Egypt celebrates Sham el-Nessim, an ancient spring festival dating back over 4,500 years — one of the oldest continuously observed holidays in the world.',
+  'El Salvador': 'El Salvador is the smallest and most densely populated country in Central America, smaller than Wales.',
+  'Equatorial Guinea': 'Equatorial Guinea is the only country in Africa where Spanish is the primary official language.',
+  'Eritrea': 'Eritrea has no private newspapers and ranks as one of the most press-censored countries in the world.',
+  'Estonia': 'Estonia is a global leader in digital governance — nearly all public services, including voting, are available online.',
+  'Eswatini': 'Eswatini is one of the world\'s last absolute monarchies, ruled by King Mswati III, who has banned political parties.',
+  'Ethiopia': 'Ethiopia follows its own calendar, with 13 months and a date roughly 7–8 years behind the Gregorian calendar.',
+  'Fiji': 'Kava — a mildly sedative drink made from ground pepper root — is central to Fijian culture and consumed at almost every ceremony.',
+  'Finland': 'Finland has more saunas than registered cars, with an estimated 3.3 million saunas for a population of 5.5 million.',
+  'France': 'France spans 12 time zones across its overseas territories — more than any other country in the world, including Russia.',
+  'Gabon': 'Around 88% of Gabon is covered by rainforest, and over 11% of the country is protected as national parkland.',
+  'Gambia': 'Gambia is almost entirely surrounded by Senegal, a narrow strip of land following the Gambia River with only a small Atlantic coastline.',
+  'Georgia': 'Georgia has one of the world\'s oldest wine-making traditions, dating back at least 8,000 years — the oldest evidence of winemaking ever found.',
+  'Germany': 'The Autobahn has no general speed limit on roughly a third of its length, making it one of the few highways in the world where unlimited speed is legal.',
+  'Ghana': 'In Ghana, it is common to be buried in a fantasy coffin shaped like your profession or passion — planes, fish, chickens, and cars are all popular.',
+  'Greece': 'Despite its reputation, Greece is actually one of Europe\'s most mountainous countries, with over 80% of its terrain classified as hilly or mountainous.',
+  'Grenada': 'Grenada is known as the Spice Island, producing roughly 20% of the world\'s nutmeg supply.',
+  'Guatemala': 'In 2007, a sinkhole 30 metres wide and 100 metres deep opened in Guatemala City, swallowing several houses.',
+  'Guinea': 'Guinea\'s highlands are the source of several of West Africa\'s major rivers, including the Niger and the Senegal.',
+  'Guinea-Bissau': 'Guinea-Bissau\'s Bijagós Archipelago is a UNESCO Biosphere Reserve, home to saltwater hippos and rare marine species.',
+  'Guyana': 'Guyana is the only English-speaking country in South America.',
+  'Haiti': 'Haiti was the first nation in the world to be founded by a successful slave revolt, declaring independence in 1804.',
+  'Honduras': 'In the town of Yoro, fish appear on streets and fields after heavy storms — a phenomenon locals call Lluvia de Peces. The exact cause remains scientifically unresolved.',
+  'Hungary': 'Lake Hévíz in Hungary is the world\'s largest natural thermal lake still used for bathing, maintaining a temperature of 23–38°C year-round.',
+  'Iceland': 'Iceland has no mosquitoes — the island\'s climate and geology make it inhospitable to them.',
+  'India': 'India operates a floating post office on Dal Lake in Srinagar, Kashmir, which also serves as a mobile bank.',
+  'Indonesia': 'Indonesia is home to over 700 distinct languages — the second-highest linguistic diversity of any country after Papua New Guinea.',
+  'Iran': 'Iran is home to one of the world\'s oldest continuously inhabited civilisations, with settlements dating back over 7,000 years.',
+  'Iraq': 'The area between the Tigris and Euphrates rivers — modern Iraq — is widely considered the cradle of civilisation, where writing was first developed.',
+  'Ireland': 'Many Halloween traditions trace back to the ancient Celtic festival of Samhain, which originated in Ireland over 2,000 years ago.',
+  'Israel': 'Israel has more museums per capita than almost any other country in the world.',
+  'Italy': 'Italy has more UNESCO World Heritage Sites than any other country, with 58 as of 2024.',
+  'Jamaica': 'Jamaica was the first English-speaking Caribbean country to gain independence, in 1962.',
+  'Japan': 'Japan has approximately 5.5 million vending machines — one for every 23 people — selling everything from hot food to umbrellas.',
+  'Jordan': 'The ancient city of Petra was carved directly into rose-red sandstone cliffs by the Nabataean people over 2,000 years ago.',
+  'Kazakhstan': 'Kazakhstan is the world\'s largest landlocked country, covering 2.7 million km² — larger than Western Europe.',
+  'Kenya': 'Kenya sits on the Great Rift Valley, a massive geological fault that stretches from Syria to Mozambique and is slowly splitting the African continent.',
+  'Kiribati': 'Kiribati is the only country in the world that spans all four hemispheres — north, south, east, and west.',
+  'Kuwait': 'The Kuwaiti dinar is consistently one of the highest-valued currencies in the world.',
+  'Kyrgyzstan': 'Nomadic traditions remain alive in Kyrgyzstan, where families still move to high-altitude jailoos (summer pastures) and live in yurts each summer.',
+  'Laos': 'Laos is the most heavily bombed country per capita in history — the US dropped more bombs on Laos during the Vietnam War than were used in all of World War II.',
+  'Latvia': 'The Ventas Rumba in Latvia is the widest waterfall in Europe, stretching 249 metres across — though only a few metres high.',
+  'Lebanon': 'In Lebanon, it is possible on the same day to ski in the mountains and swim in the Mediterranean Sea.',
+  'Lesotho': 'Lesotho is the only country in the world that lies entirely above 1,000 m — its lowest point is 1,400 m, the highest lowest point of any nation on Earth.',
+  'Liberia': 'Liberia was founded in 1847 by freed American slaves, and its flag and capital name (Monrovia, after US president James Monroe) reflect its origins.',
+  'Libya': 'Beneath the Libyan Sahara lies the Nubian Sandstone Aquifer, one of the world\'s largest known fossil water reserves.',
+  'Liechtenstein': 'Liechtenstein can theoretically be rented as a country — the entire principality has been hired out for corporate events.',
+  'Lithuania': 'At its peak in the 15th century, the Grand Duchy of Lithuania was one of the largest states in Europe, stretching from the Baltic to the Black Sea.',
+  'Luxembourg': 'Luxembourg is the world\'s only Grand Duchy — a monarchy ruled by a Grand Duke.',
+  'Madagascar': 'Around 90% of Madagascar\'s wildlife is found nowhere else on Earth, making it one of the most biologically unique places on the planet.',
+  'Malawi': 'Lake Malawi contains more species of fish than any other lake in the world, with over 1,000 cichlid species.',
+  'Malaysia': 'Malaysia operates a unique rotating monarchy: the head of state is chosen from among nine hereditary rulers every five years.',
+  'Maldives': 'The Maldives is the world\'s lowest-lying country, with an average ground elevation of just 1.5 metres above sea level.',
+  'Mali': 'The Great Mosque of Djenné in Mali is the largest mud-brick structure in the world and is replastered by the community every year.',
+  'Namibia': 'Namibia is the only place on Earth where a desert meets the ocean — the Namib Desert runs directly to the Atlantic coast.',
+  'Nauru': 'Nauru has no official capital city — government functions are dispersed across the island, with Yaren serving as the de facto seat of government.',
+  'Nepal': 'Nepal\'s flag is the only national flag in the world that is not rectangular or square — it is a double pennant shape.',
+  'Netherlands': 'About a third of the Netherlands lies below sea level, with much of it reclaimed from the sea through an extensive system of dykes and pumps.',
+  'New Zealand': 'New Zealand was the first self-governing country in the world to grant women the right to vote, in 1893.',
+  'Nicaragua': 'Lake Nicaragua contains the world\'s only freshwater sharks — bull sharks that migrated from the ocean and adapted to freshwater over centuries.',
+  'Niger': 'The Niger River, which gives the country its name, creates a narrow fertile strip through an otherwise extremely arid landscape.',
+  'Nigeria': 'Nigeria\'s film industry, Nollywood, is the second-largest in the world by number of films produced, surpassing Hollywood.',
+  'North Korea': 'North Korea operates its own calendar — the Juche calendar — which starts from the year of founder Kim Il-sung\'s birth in 1912.',
+  'North Macedonia': 'North Macedonia officially changed its name from "Macedonia" to "North Macedonia" in 2019, ending a long dispute with Greece.',
+  'Norway': 'The Norwegian Royal Guard has an official mascot — a king penguin named Sir Nils Olav, who holds the rank of Brigadier.',
+  'Oman': 'Oman has maintained ancient aflaj irrigation systems for over 3,000 years, channelling mountain water to farms across the desert.',
+  'Pakistan': 'Pakistan operates one of the world\'s largest irrigation networks, fed by the Indus River system, covering over 18 million hectares.',
+  'Palau': 'All visitors to Palau must sign the Palau Pledge — a promise to act responsibly towards the environment — stamped directly into their passport.',
+  'Panama': 'From a high point on the Panama Canal, it is possible to see both the Pacific Ocean and the Caribbean Sea simultaneously.',
+  'Papua New Guinea': 'Papua New Guinea has over 800 languages — more than any other country — representing roughly 12% of the world\'s total languages.',
+  'Paraguay': 'Paraguay is one of the few countries where a native language — Guaraní — is spoken alongside the colonial language by the majority of the population.',
+  'Peru': 'Vinicunca, or Rainbow Mountain, in Peru is naturally striped in vivid colours due to mineral-rich geological layers exposed by erosion.',
+  'Philippines': 'The Philippines is said to have the longest Christmas season in the world, with decorations and celebrations beginning as early as September.',
+  'Poland': 'In the Crooked Forest near Gryfino, Poland, around 400 pine trees grow with a 90-degree bend at their base — the cause is still unknown.',
+  'Portugal': 'The University of Coimbra, founded in 1290, is one of the oldest universities in continuous operation in the world.',
+  'Qatar': 'Qatar has one of the highest GDP per capita in the world, driven by vast natural gas reserves.',
+  'Romania': 'Romania has natural "eternal flames" — methane gas seeping from the ground that has been burning continuously for centuries.',
+  'Russia': 'Russia spans 11 time zones — flying from its western border to its eastern tip takes longer than flying from London to New York.',
+  'Rwanda': 'Rwanda was the first country in the world to ban plastic bags nationwide, in 2008, and strictly enforces the ban.',
+  'Saint Kitts and Nevis': 'Saint Kitts and Nevis is the smallest sovereign state in the Western Hemisphere by both land area and population.',
+  'Saint Lucia': 'Saint Lucia is the only country in the world named after a woman — Saint Lucy of Syracuse.',
+  'Saint Vincent and the Grenadines': 'Saint Vincent is home to La Soufrière, an active volcano that last erupted in 2021, forcing the evacuation of thousands.',
+  'Samoa': 'In 2011, Samoa skipped an entire day — December 30 — by moving from one side of the International Date Line to the other.',
+  'San Marino': 'San Marino claims to be the world\'s oldest republic, with a constitution dating to 1600 and a founding tradition said to go back to 301 AD.',
+  'Sao Tome and Principe': 'Sao Tome and Principe is one of the smallest and least populous countries in Africa, located on volcanic islands in the Gulf of Guinea.',
+  'Saudi Arabia': 'Saudi Arabia has no permanent rivers — all water comes from groundwater, desalination, or seasonal wadis.',
+  'Senegal': 'Lake Retba in Senegal is naturally pink, coloured by a salt-loving algae that produces a red pigment to absorb sunlight.',
+  'Serbia': 'Serbia is one of the world\'s largest producers of raspberries, accounting for around 30% of global exports.',
+  'Seychelles': 'The Seychelles are the only granite oceanic islands in the world — most oceanic islands are volcanic.',
+  'Sierra Leone': 'The name Sierra Leone means "Lion Mountains" in Portuguese, given by Portuguese explorers who heard thunderstorms rolling through the hills.',
+  'Singapore': 'Singapore imports sand from neighbouring countries to physically expand its territory — it has added over 150 km² of land since the 1960s.',
+  'Slovakia': 'Slovakia has one of the highest concentrations of castles per capita in the world, with over 180 castle ruins across the country.',
+  'Slovenia': 'More than 60% of Slovenia is covered by forest, making it one of the most forested countries in Europe.',
+  'Solomon Islands': 'Some bays in the Solomon Islands are bioluminescent at night — plankton light up the water blue when disturbed.',
+  'Somalia': 'Somalia has the longest coastline of any country in mainland Africa, stretching over 3,300 km along the Indian Ocean.',
+  'South Africa': 'South Africa has three capital cities: Pretoria (executive), Cape Town (legislative), and Bloemfontein (judicial).',
+  'South Sudan': 'South Sudan is the world\'s newest internationally recognised country, having gained independence from Sudan in 2011.',
+  'Spain': 'La Tomatina is an annual festival in Buñol, Spain, where tens of thousands of people throw tomatoes at each other.',
+  'Sri Lanka': 'Sri Lanka elected the world\'s first female prime minister — Sirimavo Bandaranaike — in 1960.',
+  'Sudan': 'Sudan has more ancient pyramids than Egypt — over 200 Nubian pyramids built by the Kushite kingdoms, compared to Egypt\'s 138.',
+  'Suriname': 'Suriname is one of the most forested countries in the world, with over 93% of its territory covered by tropical rainforest.',
+  'Sweden': 'The ICEHOTEL in Jukkasjärvi, Sweden, is rebuilt from scratch every winter using ice and snow from the Torne River.',
+  'Switzerland': 'Switzerland holds referendums more frequently than almost any other country — sometimes several times a year on federal, cantonal, and local issues.',
+  'Syria': 'Damascus is one of the oldest continuously inhabited cities in the world, with evidence of settlement dating back to at least 10,000 BC.',
+  'Tajikistan': 'Over 90% of Tajikistan is mountainous, with nearly half the country sitting above 3,000 metres.',
+  'Tanzania': 'Mount Kilimanjaro in Tanzania is the highest free-standing mountain in the world and the highest peak in Africa.',
+  'Thailand': 'Bangkok\'s full ceremonial name is 168 characters long — the longest place name of any capital city in the world.',
+  'Timor-Leste': 'Timor-Leste (East Timor) is one of the world\'s youngest countries, gaining independence from Indonesia in 2002 after a long struggle.',
+  'Togo': 'Togo is one of the narrowest countries in the world, measuring less than 150 km wide in places.',
+  'Tonga': 'Tonga is the only Pacific Island nation never to have been formally colonised by a European power.',
+  'Trinidad and Tobago': 'The steelpan — the only acoustic instrument invented in the 20th century — was created in Trinidad.',
+  'Tunisia': 'The ruins of ancient Carthage, once one of the most powerful cities in the ancient Mediterranean, lie just outside modern Tunis.',
+  'Turkey': 'Turkey straddles two continents — the vast majority of its territory is in Asia (Anatolia), with a small part in Europe (Thrace).',
+  'Turkmenistan': 'The Darvaza gas crater in Turkmenistan — nicknamed the "Door to Hell" — is a collapsed natural gas cavern that has been burning since 1971.',
+  'Tuvalu': 'Tuvalu earns significant income from its internet domain — .tv — which it licences to television networks and media companies worldwide.',
+  'Uganda': 'Uganda has one of the youngest populations in the world, with over 75% of its population under the age of 30.',
+  'Ukraine': 'Ukraine is the largest country located entirely within Europe by land area.',
+  'United Arab Emirates': 'Dubai\'s police fleet includes Ferraris, Lamborghinis, and Bugattis — used for both patrol and public relations.',
+  'United Kingdom': 'The British Crown officially owns all unmarked mute swans in open waters in England and Wales, with a formal count called Swan Upping held annually.',
+  'United States': 'The US state of Kentucky is home to Mammoth Cave, the world\'s longest known cave system, with over 650 km of explored passages.',
+  'Uruguay': 'Uruguay was the first country in the world to fully legalise the production, sale, and consumption of cannabis, in 2013.',
+  'Uzbekistan': 'Uzbekistan is one of only two doubly landlocked countries in the world — surrounded entirely by landlocked countries.',
+  'Vanuatu': 'On Pentecost Island, Vanuatu, young men jump from wooden towers with vines tied to their ankles in a ritual called land diving — the origin of bungee jumping.',
+  'Vatican City': 'Vatican City is the smallest internationally recognised country in the world, both by area (0.44 km²) and population.',
+  'Venezuela': 'Venezuela is home to Angel Falls — the world\'s highest uninterrupted waterfall, dropping 979 m.',
+  'Vietnam': 'Hang Son Doong in Vietnam is the world\'s largest cave by volume, large enough to contain a jungle, a river, and its own clouds inside.',
+  'Yemen': 'Yemen\'s Shibam, built in the 16th century, is known as the "Manhattan of the desert" — its mud-brick tower houses reach up to eight storeys.',
+  'Zambia': 'Zambia shares Victoria Falls with Zimbabwe — at over 1.7 km wide, it is the world\'s largest sheet of falling water.',
+  'Zimbabwe': 'During its hyperinflation crisis in 2008–2009, Zimbabwe issued a 100-trillion-dollar banknote — the largest denomination ever printed.',
+};
+
+// TopoJSON uses numeric ISO codes; we map name properties
+const topoNameMap = {};
+Object.keys(countryData).forEach(n => { topoNameMap[n.toLowerCase()] = n; });
+// Aliases
+const aliases = {
+  'timor-leste': 'Timor-Leste', 'east timor': 'Timor-Leste',
+  'czechia': 'Czech Republic', 'czech republic': 'Czech Republic',
+  'côte d\'ivoire': 'Ivory Coast', "cote d'ivoire": 'Ivory Coast', 'ivory coast': 'Ivory Coast',
+  'democratic republic of the congo': 'Congo', 'dr congo': 'Congo', 'republic of congo': 'Congo',
+  'dem. rep. congo': 'Congo', 'congo, dem. rep.': 'Congo', 'congo, rep.': 'Congo',
+  'united republic of tanzania': 'Tanzania',
+  'russian federation': 'Russia',
+  'republic of korea': 'South Korea', 'south korea': 'South Korea', 'korea, south': 'South Korea',
+  'democratic people\'s republic of korea': 'North Korea', 'korea, north': 'North Korea',
+  'myanmar': 'Myanmar', 'burma': 'Myanmar',
+  'iran (islamic republic of)': 'Iran', 'iran, islamic rep.': 'Iran',
+  'syrian arab republic': 'Syria',
+  'lao people\'s democratic republic': 'Laos', 'laos': 'Laos', 'lao pdr': 'Laos',
+  'viet nam': 'Vietnam',
+  'moldova (republic of)': 'Moldova', 'republic of moldova': 'Moldova',
+  'bolivia (plurinational state of)': 'Bolivia',
+  'venezuela (bolivarian republic of)': 'Venezuela',
+  'holy see': 'Vatican City', 'vatican': 'Vatican City',
+  'republic of north macedonia': 'North Macedonia', 'north macedonia': 'North Macedonia',
+  'eswatini': 'Eswatini', 'swaziland': 'Eswatini',
+  'cabo verde': 'Cape Verde',
+  'micronesia (federated states of)': 'Micronesia', 'federated states of micronesia': 'Micronesia',
+  'state of palestine': 'Palestine', 'west bank and gaza': 'Palestine',
+  'tanzania': 'Tanzania',
+  'united states of america': 'United States', 'united states': 'United States',
+  'united kingdom of great britain and northern ireland': 'United Kingdom', 'united kingdom': 'United Kingdom',
+  'united arab emirates': 'United Arab Emirates',
+  'trinidad and tobago': 'Trinidad and Tobago',
+  'são tomé and príncipe': 'Sao Tome and Principe', 'sao tome and principe': 'Sao Tome and Principe',
+  'saint kitts and nevis': 'Saint Kitts and Nevis',
+  'saint vincent and the grenadines': 'Saint Vincent and the Grenadines',
+  'papua new guinea': 'Papua New Guinea',
+  'new zealand': 'New Zealand',
+  'central african republic': 'Central African Republic',
+  'bosnia and herzegovina': 'Bosnia and Herzegovina',
+  'equatorial guinea': 'Equatorial Guinea',
+  'trinidad & tobago': 'Trinidad and Tobago',
+  'antigua and barbuda': 'Antigua and Barbuda',
+  'solomon islands': 'Solomon Islands',
+  'marshall islands': 'Marshall Islands',
+  'saudi arabia': 'Saudi Arabia',
+  'south africa': 'South Africa',
+  'south korea': 'South Korea',
+  'south sudan': 'South Sudan',
+  'north korea': 'North Korea',
+  'north macedonia': 'North Macedonia',
+  'burkina faso': 'Burkina Faso',
+  'guinea-bissau': 'Guinea-Bissau',
+  'sierra leone': 'Sierra Leone',
+  'sri lanka': 'Sri Lanka',
+  'costa rica': 'Costa Rica',
+  'el salvador': 'El Salvador',
+  'dominican republic': 'Dominican Republic',
+  'new zealand': 'New Zealand',
+  'ivory coast': 'Ivory Coast',
+  'guinea bissau': 'Guinea-Bissau'
+};
+
+function resolveTopoName(rawName) {
+  if (!rawName) return null;
+  const lower = rawName.toLowerCase().trim();
+  if (aliases[lower]) return aliases[lower];
+  if (topoNameMap[lower]) return topoNameMap[lower];
+  return null;
+}
+
+// ── STORAGE ───────────────────────────────────────────────────────────────────
+const STORAGE_KEY = 'visitedCountries';
+let visitedCountries = new Set(JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'));
+
+// ── RENDER LIST ───────────────────────────────────────────────────────────────
+function renderList(countries) {
+  const list = document.getElementById('countriesList');
+  if (countries.length === 0) {
+    list.innerHTML = '<div class="empty-state">No countries match</div>';
+    return;
+  }
+  list.innerHTML = countries.map(country => {
+    const visited = visitedCountries.has(country);
+    const flag = flags[country] || '🏳️';
+    return `<div class="country-item ${visited ? 'visited' : ''}" data-country="${country}">
+      <span><span style="margin-right:10px">${flag}</span>${country}</span>
+      ${visited ? '<button class="remove-btn">✕</button>' : ''}
+    </div>`;
+  }).join('');
+
+  document.querySelectorAll('.country-item').forEach(item => {
+    item.addEventListener('click', function(e) {
+      if (e.target.classList.contains('remove-btn')) e.stopPropagation();
+      toggleCountry(this.getAttribute('data-country'));
+    });
+  });
+}
+
+function toggleCountry(name) {
+  if (visitedCountries.has(name)) visitedCountries.delete(name);
+  else visitedCountries.add(name);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify([...visitedCountries]));
+  updateDisplay();
+}
+
+function updateDisplay() {
+  const q = document.getElementById('searchInput').value.trim().toLowerCase();
+  renderList(q ? countryList.filter(c => c.toLowerCase().includes(q)) : countryList);
+  document.getElementById('visitedCount').textContent = visitedCountries.size;
+  document.getElementById('totalCount').textContent = countryList.length;
+}
+
+// ── FACTS STATE ───────────────────────────────────────────────────────────────
+let allFacts = [];
+let currentFactIndex = 0;
+
+function showFact() {
+  const el = document.getElementById('factDisplay');
+  const btn = document.getElementById('nextFactBtn');
+  if (allFacts.length === 0) {
+    el.innerHTML = '<span class="no-facts">Add some countries to see highlights.</span>';
+    btn.style.display = 'none';
+    return;
+  }
+  const f = allFacts[currentFactIndex];
+  el.innerHTML = `<span class="fact-icon">${f.icon}</span>${f.text}`;
+  btn.style.display = allFacts.length > 1 ? 'inline-block' : 'none';
+  btn.textContent = 'More Fun Facts';
+}
+
+// ── STATS OVERLAY ─────────────────────────────────────────────────────────────
+let mapLoaded = false;
+let worldData = null;
+
+async function openStats() {
+  document.getElementById('overlay').classList.add('active');
+  buildStatCards();
+  buildFacts();
+  await buildMap();
+}
+
+function buildStatCards() {
+  const visited = [...visitedCountries];
+  const data = visited.map(c => countryData[c]).filter(Boolean);
+
+  const totalArea   = data.reduce((s, d) => s + d.area, 0);
+  const totalPop    = data.reduce((s, d) => s + d.pop,  0);
+  const pctArea     = ((totalArea / WORLD_AREA) * 100).toFixed(1);
+  const pctPop      = ((totalPop  / WORLD_POP)  * 100).toFixed(1);
+  const continents  = new Set(data.map(d => d.continent)).size;
+
+  const cards = [
+    { val: visited.length, lbl: 'Countries', sub: `of ${countryList.length} total` },
+    { val: pctArea + '%', lbl: 'Land surface', sub: `${(totalArea/1e6).toFixed(2)}M km²` },
+    { val: pctPop + '%',  lbl: 'World population', sub: `${totalPop.toFixed(0)}M people` },
+    { val: continents,    lbl: 'Continents', sub: 'out of 7' },
+    { val: data.filter(d => d.landlocked).length, lbl: 'Landlocked', sub: 'countries visited' },
+    { val: data.filter(d => d.island).length,     lbl: 'Island nations', sub: 'countries visited' },
+  ];
+
+  document.getElementById('statCards').innerHTML = cards.map(c =>
+    `<div class="stat-card"><div class="val">${c.val}</div><div class="lbl">${c.lbl}</div><div class="sub">${c.sub}</div></div>`
+  ).join('');
+}
+
+function buildFacts() {
+  const visited = [...visitedCountries];
+  const data = visited.map(c => ({ name: c, ...(countryData[c] || {}) })).filter(d => d.area);
+
+  if (data.length === 0) {
+    document.getElementById('factDisplay').innerHTML = '<span class="no-facts">Add some countries to see highlights.</span>';
+    document.getElementById('nextFactBtn').style.display = 'none';
+    allFacts = [];
+    return;
+  }
+
+  const has = c => visitedCountries.has(c);
+  const totalVisitedArea = data.reduce((s, d) => s + d.area, 0);
+  const totalVisitedPop  = data.reduce((s, d) => s + d.pop,  0);
+
+  // Each category produces at most one fact (the best/most interesting match).
+  // We collect one per bucket then shuffle across buckets for variety.
+  const buckets = { historical: [], cluster: [], contrast: [], extreme: [] };
+
+  // ── HISTORICAL BLOCS ──────────────────────────────────────────────────────
+  const blocs = [
+    {
+      name: 'Soviet Union', icon: '🚀',
+      members: ['Russia','Ukraine','Belarus','Moldova','Estonia','Latvia','Lithuania',
+                'Georgia','Armenia','Azerbaijan','Kazakhstan','Kyrgyzstan','Tajikistan',
+                'Turkmenistan','Uzbekistan'],
+      context: 'former Soviet republics'
+    },
+    {
+      name: 'Yugoslavia', icon: '🏛️',
+      members: ['Slovenia','Croatia','Bosnia and Herzegovina','Serbia','Montenegro',
+                'North Macedonia','Kosovo'],
+      context: 'successor states of Yugoslavia, which broke apart between 1991 and 2006'
+    },
+    {
+      name: 'Ottoman Empire', icon: '🌙',
+      members: ['Turkey','Greece','Bulgaria','Romania','Serbia','Bosnia and Herzegovina',
+                'Albania','North Macedonia','Montenegro','Kosovo','Hungary','Egypt',
+                'Libya','Tunisia','Algeria','Lebanon','Syria','Jordan','Israel',
+                'Palestine','Iraq','Saudi Arabia','Yemen','Kuwait','Bahrain','Qatar',
+                'United Arab Emirates','Oman'],
+      context: 'territories of the Ottoman Empire at its peak'
+    },
+    {
+      name: 'British Empire', icon: '👑',
+      members: ['United Kingdom','India','Pakistan','Bangladesh','Australia','Canada',
+                'New Zealand','South Africa','Nigeria','Kenya','Ghana','Uganda',
+                'Tanzania','Zimbabwe','Zambia','Botswana','Namibia','Sierra Leone',
+                'Gambia','Malawi','Rwanda','Lesotho','Eswatini','Sri Lanka',
+                'Myanmar','Malaysia','Singapore','Brunei','Papua New Guinea',
+                'Solomon Islands','Fiji','Samoa','Tonga','Kiribati','Tuvalu',
+                'Vanuatu','Malta','Cyprus','Bahrain','Qatar','United Arab Emirates',
+                'Oman','Kuwait','Iraq','Jordan','Palestine','Egypt','Sudan',
+                'South Sudan','Somalia','Barbados','Jamaica','Trinidad and Tobago',
+                'Bahamas','Belize','Guyana'],
+      context: 'former territories of the British Empire'
+    },
+    {
+      name: 'Roman Empire', icon: '⚔️',
+      members: ['Italy','Spain','Portugal','France','Belgium','Netherlands','Luxembourg',
+                'Switzerland','Austria','Germany','United Kingdom','Romania','Bulgaria',
+                'Greece','Turkey','Egypt','Libya','Tunisia','Algeria','Morocco',
+                'Israel','Lebanon','Syria','Jordan','Iraq'],
+      context: 'modern countries within the Roman Empire at its greatest extent'
+    },
+    {
+      name: 'Austro-Hungarian Empire', icon: '🦅',
+      members: ['Austria','Hungary','Czech Republic','Slovakia','Slovenia','Croatia',
+                'Bosnia and Herzegovina','Serbia','Romania','Poland','Ukraine','Italy'],
+      context: 'former territories of the Austro-Hungarian Empire, dissolved in 1918'
+    },
+    {
+      name: 'Mongol Empire', icon: '🏹',
+      members: ['Mongolia','China','Russia','Kazakhstan','Kyrgyzstan','Tajikistan',
+                'Uzbekistan','Turkmenistan','Iran','Iraq','Afghanistan','Pakistan',
+                'Georgia','Armenia','Azerbaijan','Turkey','Ukraine','Belarus','Poland',
+                'Hungary','South Korea','North Korea','Vietnam'],
+      context: 'modern countries that fell under the Mongol Empire — the largest contiguous land empire in history'
+    },
+    {
+      name: 'Silk Road', icon: '🐪',
+      members: ['China','Kazakhstan','Kyrgyzstan','Tajikistan','Uzbekistan',
+                'Turkmenistan','Iran','Iraq','Turkey','Georgia','Armenia',
+                'Azerbaijan','Afghanistan','Pakistan','India'],
+      context: 'countries along the historic Silk Road trade routes'
+    },
+    {
+      name: 'Non-Aligned Movement founding members', icon: '🕊️',
+      members: ['Yugoslavia','India','Egypt','Indonesia','Ghana'],
+      context: 'founding members of the Non-Aligned Movement (1961), countries that refused to take sides in the Cold War'
+    },
+    {
+      name: 'Warsaw Pact', icon: '⭐',
+      members: ['Russia','Poland','Czech Republic','Slovakia','Hungary','Romania','Bulgaria','Albania'],
+      context: 'Warsaw Pact states — the Cold War eastern military bloc'
+    },
+    {
+      name: 'ASEAN', icon: '🌏',
+      members: ['Brunei','Cambodia','Indonesia','Laos','Malaysia','Myanmar',
+                'Philippines','Singapore','Thailand','Vietnam'],
+      context: 'ASEAN member states in Southeast Asia'
+    },
+    {
+      name: 'Gulf Cooperation Council', icon: '🛢️',
+      members: ['Saudi Arabia','United Arab Emirates','Qatar','Kuwait','Bahrain','Oman'],
+      context: 'Gulf Cooperation Council states'
+    },
+    {
+      name: 'BRICS', icon: '📈',
+      members: ['Brazil','Russia','India','China','South Africa','Egypt','Ethiopia','Iran','United Arab Emirates','Saudi Arabia'],
+      context: 'BRICS member states — the bloc of major emerging economies'
+    },
+  ];
+
+  // Score each bloc: higher % visited = more interesting; prefer mid-range hits over trivial 2/3
+  const scoredBlocs = blocs.map(bloc => {
+    const v = bloc.members.filter(has);
+    const pct = v.length / bloc.members.length;
+    // Weight: interesting if 2+ visited AND not just 2 of a tiny bloc
+    const score = v.length >= 2 && !(v.length === 2 && bloc.members.length <= 4) ? pct * Math.log(bloc.members.length) : -1;
+    return { ...bloc, v, pct: Math.round(pct * 100), score };
+  }).filter(b => b.score > 0).sort((a, b) => b.score - a.score);
+
+  // Pick top 4 blocs at most, but spread across different historical eras
+  scoredBlocs.slice(0, 4).forEach(bloc => {
+    const all = bloc.v.length === bloc.members.length;
+    buckets.historical.push({
+      icon: bloc.icon,
+      text: all
+        ? `You've visited all ${bloc.members.length} ${bloc.context}. A complete sweep.`
+        : `You've visited ${bloc.v.length} of ${bloc.members.length} ${bloc.context} — ${bloc.pct}%.`
+    });
+  });
+
+  // ── GEOGRAPHIC CLUSTERS (only non-obvious, larger ones) ───────────────────
+  const clusters = [
+    {
+      name: 'Scandinavia', icon: '🧊',
+      members: ['Norway','Sweden','Denmark','Finland','Iceland'],
+      context: 'Nordic countries'
+    },
+    {
+      name: 'the Balkans', icon: '🏔️',
+      members: ['Slovenia','Croatia','Bosnia and Herzegovina','Serbia','Montenegro',
+                'North Macedonia','Kosovo','Albania','Bulgaria','Romania','Greece'],
+      context: 'Balkan countries'
+    },
+    {
+      name: 'the Maghreb', icon: '🏜️',
+      members: ['Morocco','Algeria','Tunisia','Libya','Mauritania'],
+      context: 'Maghreb countries of North Africa'
+    },
+    {
+      name: 'the Horn of Africa', icon: '🌍',
+      members: ['Ethiopia','Eritrea','Djibouti','Somalia'],
+      context: 'Horn of Africa countries'
+    },
+    {
+      name: 'Indochina', icon: '🌴',
+      members: ['Vietnam','Cambodia','Laos','Thailand','Myanmar'],
+      context: 'Indochina countries'
+    },
+    {
+      name: 'East Africa', icon: '🦁',
+      members: ['Kenya','Tanzania','Uganda','Rwanda','Burundi','Ethiopia','Djibouti','Somalia','Eritrea'],
+      context: 'East African countries'
+    },
+    {
+      name: 'West Africa', icon: '🥁',
+      members: ['Nigeria','Ghana','Senegal','Ivory Coast','Mali','Burkina Faso','Niger',
+                'Guinea','Sierra Leone','Liberia','Togo','Benin','Gambia','Guinea-Bissau','Cape Verde','Mauritania'],
+      context: 'West African countries'
+    },
+    {
+      name: 'Southern Africa', icon: '🦏',
+      members: ['South Africa','Namibia','Botswana','Zimbabwe','Zambia',
+                'Mozambique','Malawi','Lesotho','Eswatini','Madagascar'],
+      context: 'Southern African countries'
+    },
+    {
+      name: 'Central America', icon: '🌋',
+      members: ['Guatemala','Belize','Honduras','El Salvador','Nicaragua','Costa Rica','Panama'],
+      context: 'Central American countries'
+    },
+    {
+      name: 'the Caribbean', icon: '🌺',
+      members: ['Cuba','Jamaica','Haiti','Dominican Republic','Trinidad and Tobago',
+                'Barbados','Saint Lucia','Grenada','Saint Kitts and Nevis',
+                'Saint Vincent and the Grenadines','Dominica','Bahamas'],
+      context: 'Caribbean island nations'
+    },
+    {
+      name: 'the Pacific Islands', icon: '🏄',
+      members: ['Fiji','Samoa','Tonga','Vanuatu','Solomon Islands','Kiribati',
+                'Tuvalu','Nauru','Palau','Marshall Islands','Micronesia','Papua New Guinea'],
+      context: 'Pacific Island nations'
+    },
+    {
+      name: 'the Levant', icon: '🕌',
+      members: ['Lebanon','Syria','Jordan','Israel','Palestine'],
+      context: 'Levant countries'
+    },
+    {
+      name: 'the Himalayan region', icon: '🏔️',
+      members: ['Nepal','Bhutan','India','China','Pakistan'],
+      context: 'Himalayan region countries'
+    },
+    {
+      name: 'the Caspian region', icon: '🌊',
+      members: ['Russia','Kazakhstan','Azerbaijan','Iran','Turkmenistan'],
+      context: 'countries bordering the Caspian Sea'
+    },
+    {
+      name: 'the South Caucasus', icon: '⛰️',
+      members: ['Georgia','Armenia','Azerbaijan'],
+      context: 'South Caucasus countries — a region smaller than Germany, squeezed between Russia, Turkey, and Iran'
+    },
+  ];
+
+  // Only fire for clusters with 3+ visited, or 100% completion at any size
+  clusters.forEach(cluster => {
+    const v = cluster.members.filter(has);
+    if (v.length >= 3 || (v.length === cluster.members.length && v.length >= 2)) {
+      const pct = Math.round((v.length / cluster.members.length) * 100);
+      const all = v.length === cluster.members.length;
+      buckets.cluster.push({
+        icon: cluster.icon,
+        text: all
+          ? `You've completed ${cluster.name} — all ${cluster.members.length} ${cluster.context}.`
+          : `You've visited ${v.length} of ${cluster.members.length} ${cluster.context} (${pct}%).`
+      });
+    }
+  });
+
+  // ── FUN CONTRASTS ─────────────────────────────────────────────────────────
+  const areaComparisons = [
+    { name: 'Africa',            area: 30370000, icon: '🌍' },
+    { name: 'Asia',              area: 44614000, icon: '🌏' },
+    { name: 'Europe',            area: 10530000, icon: '🌎' },
+    { name: 'South America',     area: 17840000, icon: '🌎' },
+    { name: 'Australia',         area: 7692000,  icon: '🦘' },
+    { name: 'Canada',            area: 9984670,  icon: '🍁' },
+    { name: 'Russia',            area: 17098242, icon: '❄️' },
+    { name: 'Brazil',            area: 8515767,  icon: '🌿' },
+    { name: 'the United States', area: 9372610,  icon: '🦅' },
+    { name: 'the Sahara Desert', area: 9200000,  icon: '🏜️' },
+    { name: 'Greenland',         area: 2166086,  icon: '🧊' },
+    { name: 'the Mediterranean Sea', area: 2500000, icon: '⛵' },
+    { name: 'the Amazon rainforest', area: 5500000, icon: '🌿' },
+    { name: 'Antarctica',        area: 14000000, icon: '🐧' },
+  ];
+
+  const biggerArea = areaComparisons.filter(c => totalVisitedArea >= c.area).sort((a, b) => b.area - a.area)[0];
+  const closestArea = areaComparisons.filter(c => totalVisitedArea < c.area).sort((a, b) => a.area - b.area)[0];
+  if (biggerArea) {
+    buckets.contrast.push({ icon: biggerArea.icon, text: `The combined land area of your visited countries (${(totalVisitedArea/1e6).toFixed(1)}M km²) is larger than ${biggerArea.name}.` });
+  } else if (closestArea) {
+    const pct = Math.round((totalVisitedArea / closestArea.area) * 100);
+    buckets.contrast.push({ icon: closestArea.icon, text: `Your visited countries cover ${(totalVisitedArea/1e6).toFixed(1)}M km² of land — ${pct}% of the way to filling ${closestArea.name}.` });
+  }
+
+  const popComparisons = [
+    { name: 'China',         pop: 1412, icon: '🇨🇳' },
+    { name: 'India',         pop: 1393, icon: '🇮🇳' },
+    { name: 'all of Africa', pop: 1400, icon: '🌍' },
+    { name: 'all of Europe', pop: 748,  icon: '🌎' },
+    { name: 'the United States', pop: 334, icon: '🇺🇸' },
+    { name: 'Latin America', pop: 660,  icon: '🌎' },
+    { name: 'Southeast Asia', pop: 680, icon: '🌏' },
+    { name: 'North America', pop: 600,  icon: '🦅' },
+  ];
+  const biggerPop = popComparisons.filter(c => totalVisitedPop >= c.pop).sort((a, b) => b.pop - a.pop)[0];
+  if (biggerPop) {
+    buckets.contrast.push({ icon: biggerPop.icon, text: `The combined population of your visited countries (${totalVisitedPop.toFixed(0)}M people) exceeds that of ${biggerPop.name}.` });
+  }
+
+  // Size ratio between largest and smallest visited
+  const sorted = [...data].sort((a, b) => a.area - b.area);
+  const smallest = sorted[0];
+  const largest  = sorted[sorted.length - 1];
+  if (smallest && largest && smallest.name !== largest.name) {
+    const ratio = Math.round(largest.area / Math.max(smallest.area, 0.5));
+    if (ratio > 500) {
+      buckets.contrast.push({
+        icon: '📐',
+        text: `Size extremes: ${largest.name} (${(largest.area/1e6).toFixed(1)}M km²) is ${ratio.toLocaleString()}× larger than ${smallest.name} (${smallest.area < 1 ? smallest.area : smallest.area.toLocaleString()} km²). Both in your list.`
+      });
+    }
+  }
+
+  // Population ratio
+  const byPop = [...data].sort((a, b) => a.pop - b.pop);
+  const leastPop = byPop[0];
+  const mostPop  = byPop[byPop.length - 1];
+  if (leastPop && mostPop && leastPop.name !== mostPop.name) {
+    const ratio = Math.round(mostPop.pop / Math.max(leastPop.pop, 0.0001));
+    if (ratio > 500) {
+      buckets.contrast.push({
+        icon: '👥',
+        text: `Population extremes: ${mostPop.name} (${mostPop.pop.toFixed(0)}M) vs ${leastPop.name} (${(leastPop.pop * 1000).toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g, ',')} people) — a ${ratio.toLocaleString()}× gap, both on your list.`
+      });
+    }
+  }
+
+  // GDP density quirk: Monaco vs somewhere huge
+  if (has('Monaco') && data.length > 3) {
+    buckets.contrast.push({ icon: '💎', text: `Monaco — at 2 km² — is the world's most densely populated country and its GDP per capita is among the highest on Earth. You've been there.` });
+  }
+
+  // ── GEOGRAPHIC EXTREMES ───────────────────────────────────────────────────
+  const byAlt = [...data].sort((a, b) => b.capAlt - a.capAlt);
+  if (byAlt[0] && byAlt[0].capAlt > 1000) {
+    buckets.extreme.push({ icon: '⛰️', text: `Highest capital you've visited: ${byAlt[0].capital} (${byAlt[0].name}) at ${byAlt[0].capAlt.toLocaleString()} m above sea level.` });
+  }
+
+  const belowSea = data.filter(d => d.capAlt < 0).sort((a, b) => a.capAlt - b.capAlt);
+  if (belowSea.length > 0) {
+    buckets.extreme.push({ icon: '🌊', text: `${belowSea[0].name}'s capital ${belowSea[0].capital} sits at ${belowSea[0].capAlt} m — one of the lowest capitals on Earth, below sea level.` });
+  }
+
+  const landlocked = data.filter(d => d.landlocked);
+  if (landlocked.length >= 2) {
+    buckets.extreme.push({ icon: '🏔️', text: `${landlocked.length} of your visited countries are landlocked — entirely surrounded by other countries with no access to the sea.` });
+  }
+
+  const islands = data.filter(d => d.island);
+  if (islands.length >= 2) {
+    buckets.extreme.push({ icon: '🏝️', text: `You've visited ${islands.length} island nations. Together they're home to hundreds of millions of people, yet separated by vast stretches of ocean.` });
+  }
+
+  const continentMap = {};
+  data.forEach(d => { if (!continentMap[d.continent]) continentMap[d.continent] = []; continentMap[d.continent].push(d.name); });
+  const contKeys = Object.keys(continentMap);
+  if (contKeys.length >= 2) {
+    buckets.extreme.push({ icon: '🗺️', text: `Your travels span ${contKeys.length} continent${contKeys.length > 1 ? 's' : ''}: ${contKeys.join(', ')}.` });
+  }
+
+  // Most populous visited
+  if (mostPop && mostPop.pop > 50) {
+    buckets.extreme.push({ icon: '🌆', text: `${mostPop.name} is the most populous country you've visited — ${mostPop.pop.toFixed(0)} million people, ${(mostPop.pop / WORLD_POP * 100).toFixed(1)}% of all humanity.` });
+  }
+
+  // Least populous
+  if (leastPop && leastPop.pop < 0.1) {
+    buckets.extreme.push({ icon: '🔬', text: `${leastPop.name} is your smallest visited country by population — just ${(leastPop.pop * 1000).toFixed(0)} people, fewer than many city neighbourhoods.` });
+  }
+
+  // ── COUNTRY SPOTLIGHTS ────────────────────────────────────────────────────
+  // One fact per visited country, drawn from countryFacts
+  const spotlights = data
+    .filter(d => countryFacts[d.name])
+    .map(d => ({ icon: flags[d.name] || '🌐', text: `${d.name}: ${countryFacts[d.name]}` }));
+
+  // ── ASSEMBLE: interleave across buckets ───────────────────────────────────
+  const shuffle = arr => arr.sort(() => Math.random() - 0.5);
+  const interleaved = [];
+  const pools = [
+    shuffle(buckets.historical),
+    shuffle(buckets.cluster),
+    shuffle(buckets.contrast),
+    shuffle(buckets.extreme),
+    shuffle(spotlights),
+  ].filter(p => p.length > 0);
+
+  const maxLen = Math.max(...pools.map(p => p.length));
+  for (let i = 0; i < maxLen; i++) {
+    pools.forEach(pool => { if (pool[i]) interleaved.push(pool[i]); });
+  }
+
+  allFacts = interleaved.length > 0 ? interleaved : [{ icon: '🌐', text: `You've visited ${data.length} ${data.length === 1 ? 'country' : 'countries'}. Keep going — more highlights unlock as your list grows!` }];
+  currentFactIndex = 0;
+  showFact();
+}
+
+async function buildMap() {
+  const container = document.getElementById('mapContainer');
+  if (worldData) { renderMapSVG(worldData, container); return; }
+
+  try {
+    const res = await fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json');
+    worldData = await res.json();
+    mapLoaded = true;
+    renderMapSVG(worldData, container);
+  } catch(e) {
+    container.innerHTML = '<div style="padding:24px;text-align:center;color:#999;font-size:13px;">Map could not be loaded.</div>';
+  }
+}
+
+function renderMapSVG(world, container) {
+  container.innerHTML = '<div class="map-legend"><span><span class="legend-dot" style="background:#1976d2"></span>Visited</span><span><span class="legend-dot" style="background:#d0cfc8"></span>Not yet</span></div>';
+
+  const W = container.clientWidth || 800;
+  const H = Math.round(W * 0.5);
+
+  const svg = d3.create('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('width', W).attr('height', H);
+
+  const projection = d3.geoNaturalEarth1().fitSize([W, H],
+    topojson.feature(world, world.objects.countries));
+  const path = d3.geoPath().projection(projection);
+
+  const countries = topojson.feature(world, world.objects.countries).features;
+
+  svg.selectAll('path')
+    .data(countries)
+    .join('path')
+    .attr('class', d => {
+      const raw = d.properties && d.properties.name;
+      const resolved = resolveTopoName(raw);
+      return 'map-country' + (resolved && visitedCountries.has(resolved) ? ' visited-country' : '');
+    })
+    .attr('d', path)
+    .append('title')
+    .text(d => (d.properties && d.properties.name) || '');
+
+  container.insertBefore(svg.node(), container.firstChild);
+}
+
+// ── EVENT LISTENERS ───────────────────────────────────────────────────────────
+document.getElementById('nextFactBtn').addEventListener('click', () => {
+  currentFactIndex = (currentFactIndex + 1) % allFacts.length;
+  showFact();
+});
+
+document.getElementById('statsBtn').addEventListener('click', openStats);
+document.getElementById('closeBtn').addEventListener('click', () => {
+  document.getElementById('overlay').classList.remove('active');
+});
+document.getElementById('overlay').addEventListener('click', function(e) {
+  if (e.target === this) this.classList.remove('active');
+});
+
+document.getElementById('clearBtn').addEventListener('click', () => {
+  visitedCountries.clear();
+  localStorage.setItem(STORAGE_KEY, '[]');
+  document.getElementById('searchInput').value = '';
+  updateDisplay();
+});
+
+document.getElementById('exportBtn').addEventListener('click', () => {
+  const data = [...visitedCountries].sort().join('\n');
+  const a = document.createElement('a');
+  a.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(data);
+  a.download = 'visited_countries.txt';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+});
+
+document.getElementById('searchInput').addEventListener('input', updateDisplay);
+
+updateDisplay();
+</script>
+</body>
+</html>
